@@ -1,0 +1,21 @@
+{
+  "name": "@swordnex/api",
+  "version": "1.0.0",
+  "description": "SwordNex Mail - Core NestJS REST API Gateway",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "dev": "tsc -w -p tsconfig.build.json",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "@swordnex/configuration": "workspace:*",
+    "@swordnex/shared-types": "workspace:*",
+    "@swordnex/validation": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.5"
+  }
+}

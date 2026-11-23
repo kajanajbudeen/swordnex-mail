@@ -1,0 +1,36 @@
+export const PORTS = {
+  SMTP: 25,
+  SMTP_SUBMISSION: 587,
+  SMTPS: 465,
+  IMAP: 993,
+  JMAP_ADMIN: 8080,
+  POSTGRES: 5432,
+  REDIS: 6379,
+  MINIO_API: 9000,
+  MINIO_CONSOLE: 9001,
+  API_SERVICE: 4000,
+  WEBMAIL_APP: 3000,
+  CUSTOMER_PORTAL: 3001,
+  ADMIN_PORTAL: 3002,
+} as const;
+
+export const STORAGE_LIMITS = {
+  PERSONAL_GB: 5,
+  BUSINESS_GB: 15,
+  PROFESSIONAL_GB: 50,
+  ENTERPRISE_GB: 100,
+  BYTES_PER_GB: 1024 * 1024 * 1024,
+} as const;
+
+export const DEFAULT_DNS_SERVERS = [
+  '1.1.1.1',
+  '8.8.8.8',
+  '1.0.0.1',
+  '8.8.4.4',
+] as const;
+
+export const TOKEN_LIFETIMES = {
+  ACCESS_TOKEN_SECONDS: 15 * 60, // 15 minutes
+  REFRESH_TOKEN_SECONDS: 7 * 24 * 60 * 60, // 7 days
+  MFA_RECOVERY_CODES_COUNT: 10,
+} as const;

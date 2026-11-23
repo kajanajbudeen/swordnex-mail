@@ -1,0 +1,43 @@
+# ============================================================================
+# SWORDNEX MAIL — PROMETHEUS ALERTING RULES
+# SwordNex Technologies Private Limited
+# ============================================================================
+
+groups:
+  - name: swordnex_mail_alerts
+    rules:
+      - alert: StalwartServerDown
+        expr: up{job="stalwart-mail"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stalwart Mail Server is DOWN"
+          description: "Stalwart instance {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      - alert: MailQueueBuildup
+        expr: mail_queue_messages_queued > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Email Queue Buildup detected"
+          description: "Mail queue contains {{ $value }} messages pending delivery for > 5 minutes."
+
+      - alert: HighBounceRateSpike
+        expr: rate(mail_delivery_bounced_total[10m]) / rate(mail_delivery_total[10m]) > 0.05
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Elevated Bounce Rate (> 5%)"
+          description: "Bounce rate reached {{ $value | humanizePercentage }}. Outbound reputation risk."
+
+      - alert: PostgresDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL Database Down"
+          description: "Primary database instance is offline."

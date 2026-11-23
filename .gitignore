@@ -1,0 +1,16 @@
+node_modules
+.pnpm-store
+dist
+build
+.next
+out
+.turbo
+*.log
+.env
+.env.local
+.env.production
+coverage
+.DS_Store
+*.pem
+*.key
+!infrastructure/stalwart/sample-keys/*

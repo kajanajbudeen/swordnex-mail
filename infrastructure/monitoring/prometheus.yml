@@ -1,0 +1,44 @@
+# ============================================================================
+# SWORDNEX MAIL — PROMETHEUS CONFIGURATION
+# SwordNex Technologies Private Limited
+# ============================================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "alerts.yml"
+
+scrape_configs:
+  # Stalwart Mail Server Core Metrics
+  - job_name: 'stalwart-mail'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['stalwart:8080']
+        labels:
+          environment: 'production'
+          service: 'mail-server'
+
+  # SwordNex SaaS Backend API Metrics
+  - job_name: 'swordnex-api'
+    metrics_path: '/api/v1/metrics'
+    static_configs:
+      - targets: ['host.docker.internal:4000']
+        labels:
+          environment: 'production'
+          service: 'backend-api'
+
+  # PostgreSQL Exporter
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+        labels:
+          service: 'database'
+
+  # Redis Exporter
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-exporter:9121']
+        labels:
+          service: 'cache-queue'

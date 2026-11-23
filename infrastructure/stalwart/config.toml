@@ -1,0 +1,99 @@
+# ============================================================================
+# SWORDNEX MAIL — STALWART MAIL SERVER CONFIGURATION
+# Company: SwordNex Technologies Private Limited
+# Domain: mail.swordnex.com
+# Version: 0.8.x Compatible
+# ============================================================================
+
+[server]
+hostname = "mail.swordnex.com"
+
+# Network listeners for mail protocols
+[server.listener.smtp]
+bind = ["[::]:25", "0.0.0.0:25"]
+protocol = "smtp"
+
+[server.listener.submission]
+bind = ["[::]:587", "0.0.0.0:587"]
+protocol = "smtp"
+tls.implicit = false
+
+[server.listener.submissions]
+bind = ["[::]:465", "0.0.0.0:465"]
+protocol = "smtp"
+tls.implicit = true
+
+[server.listener.imaps]
+bind = ["[::]:993", "0.0.0.0:993"]
+protocol = "imap"
+tls.implicit = true
+
+[server.listener.jmap-admin]
+bind = ["[::]:8080", "0.0.0.0:8080"]
+protocol = "http"
+
+# Storage Backend: S3 (MinIO / AWS S3) for Blobs and Attachments
+[storage]
+data = "rocksdb"
+blob = "s3"
+
+[storage.blob.s3]
+endpoint = "http://minio:9000"
+bucket = "swordnex-attachments"
+region = "ap-south-1"
+access-key = "swordnex_minio_admin"
+secret-key = "swordnex_minio_secret_key_2026"
+use-ssl = false
+
+# Directory & Authentication Backend (PostgreSQL Integration)
+[directory."sql-auth"]
+type = "sql"
+driver = "postgresql"
+address = "postgres:5432"
+database = "swordnex_mail_db"
+user = "swordnex_admin"
+secret = "swordnex_secure_dev_pass_2026"
+
+# Mailbox lookup query matching local part and domain
+lookup.account = """
+SELECT m.email_address AS name, u.password_hash AS secret, m.display_name AS description, m.storage_quota_bytes AS quota
+FROM mailboxes m
+JOIN domains d ON m.domain_id = d.id
+LEFT JOIN users u ON m.user_id = u.id
+WHERE m.email_address = ? AND m.status = 'active' AND d.status = 'active'
+"""
+
+# Alias lookup query
+lookup.alias = """
+SELECT m.email_address AS target
+FROM mailbox_aliases a
+JOIN mailboxes m ON a.mailbox_id = m.id
+WHERE a.alias_email = ? AND a.is_active = true
+"""
+
+# Management REST API credentials
+[management.api]
+token = "swordnex_stalwart_management_token_secret_2026"
+
+# DKIM Signing Configuration
+[signature.dkim]
+selector = "swordnex"
+headers = ["From", "To", "Subject", "Date", "Message-ID", "Cc", "Content-Type"]
+canonicalization = "relaxed/relaxed"
+rsa.bits = 2048
+
+# Inbound Deliverability & Reputation Checks
+[session.rcpt]
+check.reverse-dns = true
+check.spf = true
+check.dkim = true
+check.dmarc = true
+
+# Rate Limiting & Abuse Prevention
+[rate-limit.submission]
+limit = 100
+duration = "1h"
+
+[rate-limit.auth-failure]
+limit = 5
+duration = "10m"
