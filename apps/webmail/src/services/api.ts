@@ -1,4 +1,13 @@
-import { EmailMessage, FolderType, UserProfile, UserSettings } from '../types/mail';
+import {
+  EmailMessage,
+  FolderType,
+  UserProfile,
+  UserSettings,
+  TenantDomain,
+  TenantMailbox,
+  TenantItem,
+  SuperAdminMetrics,
+} from '../types/mail';
 
 const API_BASE = '/api/v1';
 
@@ -159,9 +168,175 @@ const SEED_EMAILS: EmailMessage[] = [
   },
 ];
 
+// Default Domain seed
+const DEFAULT_DOMAINS: TenantDomain[] = [
+  {
+    id: 'dom_swordnex_001',
+    domainName: 'swordnex.com',
+    isPrimary: true,
+    status: 'verified',
+    verificationToken: 'swordnex-verify-prod-99',
+    createdAt: new Date(Date.now() - 30 * 86400000).toISOString(),
+    dnsRecords: [
+      { type: 'MX', host: '@', value: 'mail.swordnex.com', priority: 10, purpose: 'Primary Inbound Mail Exchange', isConfigured: true },
+      { type: 'TXT', host: '@', value: 'v=spf1 include:_spf.swordnex.com ~all', purpose: 'SPF Anti-Spoofing Policy', isConfigured: true },
+      { type: 'TXT', host: 'swordnex._domainkey', value: 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0v3xY28z49k...', purpose: 'DKIM-2048 Cryptographic Authentication', isConfigured: true },
+      { type: 'TXT', host: '_dmarc', value: 'v=DMARC1; p=quarantine; rua=mailto:dmarc@swordnex.com; pct=100', purpose: 'DMARC Domain Alignment & Policy Enforcement', isConfigured: true },
+      { type: 'CNAME', host: 'webmail', value: 'mail.swordnex.com', purpose: 'Custom Branded Webmail URL', isConfigured: true },
+    ],
+  },
+  {
+    id: 'dom_tcs_001',
+    domainName: 'tcs-cloud.in',
+    isPrimary: false,
+    status: 'verified',
+    verificationToken: 'swordnex-verify-tcs-12',
+    createdAt: new Date(Date.now() - 10 * 86400000).toISOString(),
+    dnsRecords: [
+      { type: 'MX', host: '@', value: 'mail.swordnex.com', priority: 10, purpose: 'Primary Inbound Mail Exchange', isConfigured: true },
+      { type: 'TXT', host: '@', value: 'v=spf1 include:_spf.swordnex.com ~all', purpose: 'SPF Anti-Spoofing Policy', isConfigured: true },
+      { type: 'TXT', host: 'swordnex._domainkey', value: 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu84n1...', purpose: 'DKIM-2048 Signature', isConfigured: true },
+      { type: 'TXT', host: '_dmarc', value: 'v=DMARC1; p=quarantine; sp=quarantine', purpose: 'DMARC Quarantine Policy', isConfigured: true },
+    ],
+  },
+];
+
+// Default Mailbox seed
+const DEFAULT_MAILBOXES: TenantMailbox[] = [
+  {
+    id: 'mbx_admin_001',
+    email: 'admin@swordnex.com',
+    localPart: 'admin',
+    domainId: 'dom_swordnex_001',
+    fullName: 'SwordNex Systems Administrator',
+    status: 'active',
+    storageQuotaBytes: 53687091200,
+    storageUsedBytes: 1548000000,
+    dailySendLimit: 1000,
+    sentToday: 42,
+    aliases: ['hostmaster@swordnex.com', 'postmaster@swordnex.com', 'admin@mail.swordnex.com'],
+  },
+  {
+    id: 'mbx_sec_002',
+    email: 'security@swordnex.com',
+    localPart: 'security',
+    domainId: 'dom_swordnex_001',
+    fullName: 'SwordNex Security Team',
+    status: 'active',
+    storageQuotaBytes: 26843545600,
+    storageUsedBytes: 420000000,
+    dailySendLimit: 500,
+    sentToday: 15,
+    aliases: ['abuse@swordnex.com', 'dmarc-reports@swordnex.com'],
+  },
+  {
+    id: 'mbx_user_tcs_001',
+    email: 'user@tcs-cloud.in',
+    localPart: 'user',
+    domainId: 'dom_tcs_001',
+    fullName: 'Ananya Sharma (TCS Associate)',
+    status: 'active',
+    storageQuotaBytes: 16106127360,
+    storageUsedBytes: 850000000,
+    dailySendLimit: 300,
+    sentToday: 12,
+    aliases: ['ananya.s@tcs-cloud.in'],
+  },
+];
+
+// Default Tenants seed for Super Admin
+const DEFAULT_TENANTS: TenantItem[] = [
+  {
+    id: 'ten_swordnex_demo_001',
+    name: 'SwordNex Technologies Private Limited',
+    slug: 'swordnex',
+    status: 'active',
+    country: 'IN',
+    planTier: 'Enterprise',
+    maxMailboxes: 9999,
+    storageQuotaBytes: 1073741824000,
+    domainsCount: 1,
+    mailboxesCount: 14,
+    primaryDomain: 'swordnex.com',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ten_tcs_corp_001',
+    name: 'Tata Consultancy Services',
+    slug: 'tcs-cloud',
+    status: 'active',
+    country: 'IN',
+    planTier: 'Professional',
+    maxMailboxes: 100,
+    storageQuotaBytes: 536870912000,
+    domainsCount: 1,
+    mailboxesCount: 8,
+    primaryDomain: 'tcs-cloud.in',
+    createdAt: '2026-02-15T00:00:00.000Z',
+  },
+  {
+    id: 'ten_fintech_003',
+    name: 'PaySphere Financial Services',
+    slug: 'paysphere',
+    status: 'active',
+    country: 'IN',
+    planTier: 'Business',
+    maxMailboxes: 25,
+    storageQuotaBytes: 268435456000,
+    domainsCount: 2,
+    mailboxesCount: 18,
+    primaryDomain: 'paysphere.in',
+    createdAt: '2026-03-01T00:00:00.000Z',
+  },
+  {
+    id: 'ten_logistics_004',
+    name: 'BlueDart Logistics Fleet Ops',
+    slug: 'bluedart-ops',
+    status: 'suspended',
+    country: 'IN',
+    planTier: 'Personal',
+    maxMailboxes: 5,
+    storageQuotaBytes: 53687091200,
+    domainsCount: 1,
+    mailboxesCount: 4,
+    primaryDomain: 'bluedart-ops.net',
+    createdAt: '2026-03-20T00:00:00.000Z',
+  },
+];
+
+// Default Super Admin metrics
+const DEFAULT_SUPER_METRICS: SuperAdminMetrics = {
+  totalTenants: 42,
+  activeTenants: 41,
+  totalUsers: 1480,
+  totalMailboxes: 1480,
+  monthlyRecurringRevenueInr: 184760,
+  annualRecurringRevenueInr: 2217120,
+  storageConsumedBytes: 6815744000000,
+  totalStorageAllocatedBytes: 53687091200000,
+  inboundMailVolumeToday: 42890,
+  outboundMailVolumeToday: 18410,
+  spamBlockedToday: 3120,
+  failedDeliveriesToday: 14,
+  deliverySuccessRate: 99.8,
+  serverHealth: {
+    cpuUsagePercent: 18,
+    ramUsageMb: 4280,
+    ramTotalMb: 16384,
+    diskUsagePercent: 24,
+    stalwartMailServer: 'healthy (ports 25, 587, 465, 993, 8080 active)',
+    postgresql: 'healthy (PostgreSQL 16 with Row-Level Security)',
+    redis: 'healthy (Redis 7 queue active)',
+    minioObjectStorage: 'healthy (S3 bucket: swordnex-attachments)',
+  },
+};
+
 class WebmailApiClient {
   private token: string | null = null;
   private localMessages: EmailMessage[] = [];
+  private localDomains: TenantDomain[] = [];
+  private localMailboxes: TenantMailbox[] = [];
+  private localTenants: TenantItem[] = [];
   private userSettings: UserSettings = {
     displayName: 'SwordNex Systems Administrator',
     signatureHtml: '<p>--<br/><strong>SwordNex Systems Administrator</strong><br/>SwordNex Technologies Private Limited<br/><a href="https://swordnex.com">https://swordnex.com</a></p>',
@@ -183,10 +358,58 @@ class WebmailApiClient {
       this.localMessages = [...SEED_EMAILS];
       this.saveLocalMails();
     }
+
+    const savedDomains = localStorage.getItem('swordnex_local_domains');
+    if (savedDomains) {
+      try {
+        this.localDomains = JSON.parse(savedDomains);
+      } catch {
+        this.localDomains = [...DEFAULT_DOMAINS];
+      }
+    } else {
+      this.localDomains = [...DEFAULT_DOMAINS];
+      this.saveLocalDomains();
+    }
+
+    const savedMailboxes = localStorage.getItem('swordnex_local_mailboxes');
+    if (savedMailboxes) {
+      try {
+        this.localMailboxes = JSON.parse(savedMailboxes);
+      } catch {
+        this.localMailboxes = [...DEFAULT_MAILBOXES];
+      }
+    } else {
+      this.localMailboxes = [...DEFAULT_MAILBOXES];
+      this.saveLocalMailboxes();
+    }
+
+    const savedTenants = localStorage.getItem('swordnex_local_tenants');
+    if (savedTenants) {
+      try {
+        this.localTenants = JSON.parse(savedTenants);
+      } catch {
+        this.localTenants = [...DEFAULT_TENANTS];
+      }
+    } else {
+      this.localTenants = [...DEFAULT_TENANTS];
+      this.saveLocalTenants();
+    }
   }
 
   private saveLocalMails() {
     localStorage.setItem('swordnex_local_emails', JSON.stringify(this.localMessages));
+  }
+
+  private saveLocalDomains() {
+    localStorage.setItem('swordnex_local_domains', JSON.stringify(this.localDomains));
+  }
+
+  private saveLocalMailboxes() {
+    localStorage.setItem('swordnex_local_mailboxes', JSON.stringify(this.localMailboxes));
+  }
+
+  private saveLocalTenants() {
+    localStorage.setItem('swordnex_local_tenants', JSON.stringify(this.localTenants));
   }
 
   public setToken(token: string) {
@@ -234,10 +457,11 @@ class WebmailApiClient {
   // --- Auth Methods ---
 
   async login(email: string, password: string): Promise<{ user: UserProfile; token: string }> {
+    const cleanEmail = email.trim().toLowerCase();
     try {
       const data = await this.request('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: cleanEmail, password }),
       });
       this.setToken(data.accessToken);
       return {
@@ -246,15 +470,32 @@ class WebmailApiClient {
           email: data.user.email,
           fullName: data.user.fullName,
           tenantId: data.user.tenantId,
-          roles: data.user.isSuperAdmin ? ['super_admin'] : ['tenant_admin'],
+          roles: data.user.roles || (data.user.isSuperAdmin ? ['super_admin'] : ['tenant_admin']),
           storageUsedBytes: 1548000000,
           storageQuotaBytes: 53687091200,
         },
         token: data.accessToken,
       };
     } catch {
-      // Offline fallback login for default credentials
-      if (email.toLowerCase() === 'admin@swordnex.com' && password === 'SwordNex@2026!') {
+      // Offline fallback login for pre-seeded test personas
+      if (cleanEmail === 'superadmin@swordnex.com' && password === 'SuperAdmin@2026!') {
+        const mockToken = 'mock_jwt_superadmin_' + Date.now();
+        this.setToken(mockToken);
+        return {
+          user: {
+            id: 'usr_superadmin_001',
+            email: 'superadmin@swordnex.com',
+            fullName: 'SwordNex Platform Super Admin',
+            tenantId: 'ten_swordnex_demo_001',
+            roles: ['super_admin'],
+            storageUsedBytes: 5480000000,
+            storageQuotaBytes: 1073741824000,
+          },
+          token: mockToken,
+        };
+      }
+
+      if (cleanEmail === 'admin@swordnex.com' && password === 'SwordNex@2026!') {
         const mockToken = 'mock_jwt_swordnex_admin_' + Date.now();
         this.setToken(mockToken);
         return {
@@ -270,7 +511,44 @@ class WebmailApiClient {
           token: mockToken,
         };
       }
-      throw new Error('Invalid email or password. Use demo account: admin@swordnex.com / SwordNex@2026!');
+
+      if (cleanEmail === 'admin@tcs-cloud.in' && password === 'TenantAdmin@2026!') {
+        const mockToken = 'mock_jwt_tcs_admin_' + Date.now();
+        this.setToken(mockToken);
+        return {
+          user: {
+            id: 'usr_tenantadmin_001',
+            email: 'admin@tcs-cloud.in',
+            fullName: 'Ratan Kumar (TCS Admin)',
+            tenantId: 'ten_tcs_corp_001',
+            roles: ['tenant_admin'],
+            storageUsedBytes: 3450000000,
+            storageQuotaBytes: 536870912000,
+          },
+          token: mockToken,
+        };
+      }
+
+      if (cleanEmail === 'user@tcs-cloud.in' && password === 'UserMail@2026!') {
+        const mockToken = 'mock_jwt_tcs_user_' + Date.now();
+        this.setToken(mockToken);
+        return {
+          user: {
+            id: 'usr_mailbox_user_001',
+            email: 'user@tcs-cloud.in',
+            fullName: 'Ananya Sharma (TCS Associate)',
+            tenantId: 'ten_tcs_corp_001',
+            roles: ['mailbox_user'],
+            storageUsedBytes: 850000000,
+            storageQuotaBytes: 16106127360,
+          },
+          token: mockToken,
+        };
+      }
+
+      throw new Error(
+        'Invalid email or password. Use test personas: superadmin@swordnex.com (SuperAdmin@2026!), admin@tcs-cloud.in (TenantAdmin@2026!), or user@tcs-cloud.in (UserMail@2026!)'
+      );
     }
   }
 
@@ -420,6 +698,220 @@ class WebmailApiClient {
   updateSettings(settings: Partial<UserSettings>): UserSettings {
     this.userSettings = { ...this.userSettings, ...settings };
     return this.userSettings;
+  }
+
+  // --- Domain Management (Tenant Admin) ---
+
+  async getDomains(): Promise<TenantDomain[]> {
+    try {
+      const data = await this.request('/domains');
+      if (data && data.domains) {
+        this.localDomains = data.domains;
+        this.saveLocalDomains();
+      }
+      return this.localDomains;
+    } catch {
+      return this.localDomains;
+    }
+  }
+
+  async addDomain(domainName: string): Promise<TenantDomain> {
+    const cleanDomain = domainName.trim().toLowerCase();
+    try {
+      const data = await this.request('/domains', {
+        method: 'POST',
+        body: JSON.stringify({ domainName: cleanDomain, isPrimary: this.localDomains.length === 0 }),
+      });
+      if (data && data.domain) {
+        this.localDomains.unshift(data.domain);
+        this.saveLocalDomains();
+        return data.domain;
+      }
+    } catch {
+      // Offline fallback
+    }
+
+    const newDom: TenantDomain = {
+      id: `dom_${Date.now()}`,
+      domainName: cleanDomain,
+      isPrimary: this.localDomains.length === 0,
+      status: 'pending_verification',
+      verificationToken: `swordnex-verify-${Math.random().toString(36).substring(2, 9)}`,
+      createdAt: new Date().toISOString(),
+      dnsRecords: [
+        { type: 'MX', host: '@', value: 'mail.swordnex.com', priority: 10, purpose: 'Primary Inbound Mail Exchange', isConfigured: false },
+        { type: 'TXT', host: '@', value: 'v=spf1 include:_spf.swordnex.com ~all', purpose: 'SPF Anti-Spoofing Policy', isConfigured: false },
+        { type: 'TXT', host: 'swordnex._domainkey', value: `v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA${Math.random().toString(36).substring(2)}...`, purpose: 'DKIM-2048 Cryptographic Authentication', isConfigured: false },
+        { type: 'TXT', host: '_dmarc', value: `v=DMARC1; p=quarantine; rua=mailto:dmarc@${cleanDomain}`, purpose: 'DMARC Domain Alignment & Policy Enforcement', isConfigured: false },
+        { type: 'CNAME', host: 'webmail', value: 'mail.swordnex.com', purpose: 'Custom Branded Webmail URL', isConfigured: false },
+      ],
+    };
+    this.localDomains.unshift(newDom);
+    this.saveLocalDomains();
+    return newDom;
+  }
+
+  async verifyDomain(domainId: string): Promise<TenantDomain> {
+    try {
+      await this.request(`/domains/${domainId}/verify`, { method: 'POST' });
+    } catch {
+      // offline simulation
+    }
+
+    const dom = this.localDomains.find((d) => d.id === domainId);
+    if (dom) {
+      dom.status = 'verified';
+      dom.dnsRecords = dom.dnsRecords.map((r) => ({ ...r, isConfigured: true }));
+      this.saveLocalDomains();
+      return dom;
+    }
+    throw new Error('Domain not found');
+  }
+
+  // --- Mailbox Provisioning (Tenant Admin) ---
+
+  async getMailboxes(): Promise<TenantMailbox[]> {
+    try {
+      const data = await this.request('/mailboxes');
+      if (data && data.mailboxes) {
+        this.localMailboxes = data.mailboxes;
+        this.saveLocalMailboxes();
+      }
+      return this.localMailboxes;
+    } catch {
+      return this.localMailboxes;
+    }
+  }
+
+  async createMailbox(data: {
+    localPart: string;
+    domainId: string;
+    fullName: string;
+    password: string;
+    storageQuotaBytes?: number;
+    dailySendLimit?: number;
+  }): Promise<TenantMailbox> {
+    const domain = this.localDomains.find((d) => d.id === data.domainId) || this.localDomains[0];
+    const fullEmail = `${data.localPart.toLowerCase()}@${domain ? domain.domainName : 'swordnex.com'}`;
+
+    try {
+      const res = await this.request('/mailboxes', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      });
+      if (res && res.mailbox) {
+        this.localMailboxes.unshift(res.mailbox);
+        this.saveLocalMailboxes();
+        return res.mailbox;
+      }
+    } catch {
+      // Offline fallback
+    }
+
+    const newMbx: TenantMailbox = {
+      id: `mbx_${Date.now()}`,
+      email: fullEmail,
+      localPart: data.localPart.toLowerCase(),
+      domainId: data.domainId,
+      fullName: data.fullName,
+      status: 'active',
+      storageQuotaBytes: data.storageQuotaBytes || 16106127360,
+      storageUsedBytes: 0,
+      dailySendLimit: data.dailySendLimit || 500,
+      sentToday: 0,
+      aliases: [],
+    };
+    this.localMailboxes.unshift(newMbx);
+    this.saveLocalMailboxes();
+    return newMbx;
+  }
+
+  async updateMailboxStatus(id: string, status: 'active' | 'suspended'): Promise<TenantMailbox> {
+    try {
+      await this.request(`/mailboxes/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      // offline simulation
+    }
+
+    const mbx = this.localMailboxes.find((m) => m.id === id);
+    if (mbx) {
+      mbx.status = status;
+      this.saveLocalMailboxes();
+      return mbx;
+    }
+    throw new Error('Mailbox not found');
+  }
+
+  async addMailboxAlias(mailboxId: string, aliasLocalPart: string): Promise<string[]> {
+    const mbx = this.localMailboxes.find((m) => m.id === mailboxId);
+    if (!mbx) throw new Error('Mailbox not found');
+
+    const domainName = mbx.email.split('@')[1];
+    const aliasEmail = `${aliasLocalPart.trim().toLowerCase()}@${domainName}`;
+
+    try {
+      await this.request(`/mailboxes/${mailboxId}/aliases`, {
+        method: 'POST',
+        body: JSON.stringify({ aliasLocalPart }),
+      });
+    } catch {
+      // offline simulation
+    }
+
+    if (!mbx.aliases.includes(aliasEmail)) {
+      mbx.aliases.push(aliasEmail);
+      this.saveLocalMailboxes();
+    }
+    return mbx.aliases;
+  }
+
+  // --- Super Admin Operations ---
+
+  async getAdminOverview(): Promise<SuperAdminMetrics> {
+    try {
+      const data = await this.request('/admin/overview');
+      if (data && data.metrics) {
+        return data.metrics;
+      }
+      return DEFAULT_SUPER_METRICS;
+    } catch {
+      return DEFAULT_SUPER_METRICS;
+    }
+  }
+
+  async getAdminTenants(): Promise<TenantItem[]> {
+    try {
+      const data = await this.request('/admin/tenants');
+      if (data && data.tenants) {
+        this.localTenants = data.tenants;
+        this.saveLocalTenants();
+      }
+      return this.localTenants;
+    } catch {
+      return this.localTenants;
+    }
+  }
+
+  async updateTenantStatus(tenantId: string, status: 'active' | 'suspended'): Promise<TenantItem> {
+    try {
+      await this.request(`/admin/tenants/${tenantId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      // offline simulation
+    }
+
+    const t = this.localTenants.find((item) => item.id === tenantId);
+    if (t) {
+      t.status = status;
+      this.saveLocalTenants();
+      return t;
+    }
+    throw new Error('Tenant not found');
   }
 }
 

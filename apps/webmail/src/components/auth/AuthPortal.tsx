@@ -7,18 +7,32 @@ export const AuthPortal: React.FC = () => {
   const [view, setView] = useState<'login' | 'register' | 'forgot'>('login');
 
   // Form states
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('superadmin@swordnex.com');
+  const [password, setPassword] = useState('SuperAdmin@2026!');
   const [companyName, setCompanyName] = useState('');
   const [fullName, setFullName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fillDemoCredentials = () => {
-    setEmail('admin@swordnex.com');
-    setPassword('SwordNex@2026!');
+  const [selectedPersona, setSelectedPersona] = useState<string>('superadmin');
+
+  const setTestPersona = (type: 'superadmin' | 'tenantadmin' | 'mailboxuser' | 'platformadmin') => {
+    setSelectedPersona(type);
     setError(null);
+    if (type === 'superadmin') {
+      setEmail('superadmin@swordnex.com');
+      setPassword('SuperAdmin@2026!');
+    } else if (type === 'tenantadmin') {
+      setEmail('admin@tcs-cloud.in');
+      setPassword('TenantAdmin@2026!');
+    } else if (type === 'mailboxuser') {
+      setEmail('user@tcs-cloud.in');
+      setPassword('UserMail@2026!');
+    } else {
+      setEmail('admin@swordnex.com');
+      setPassword('SwordNex@2026!');
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -82,20 +96,64 @@ export const AuthPortal: React.FC = () => {
           </p>
         </div>
 
-        {/* Demo credential pill */}
+        {/* Test Personas Selector */}
         {view === 'login' && (
-          <div className="mb-6 p-3 bg-sky-950/40 border border-sky-800/50 rounded-xl flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-sky-200">
-              <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
-              <span>Demo Admin: <strong>admin@swordnex.com</strong></span>
+          <div className="mb-6 p-3 bg-slate-900/90 border border-slate-700/60 rounded-xl space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                Select Pre-Configured Test Persona:
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={fillDemoCredentials}
-              className="text-sky-400 hover:text-sky-300 font-semibold px-2 py-1 bg-sky-900/50 rounded hover:bg-sky-900 transition"
-            >
-              Fill Credentials
-            </button>
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setTestPersona('superadmin')}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition border flex flex-col items-center text-center ${
+                  selectedPersona === 'superadmin'
+                    ? 'bg-sky-500/20 border-sky-500 text-sky-300 shadow-sm shadow-sky-500/20'
+                    : 'bg-slate-800/60 border-slate-700/80 text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <span className="font-bold text-white">Super Admin</span>
+                <span className="text-[10px] text-sky-400">admin.swordnex</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTestPersona('tenantadmin')}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition border flex flex-col items-center text-center ${
+                  selectedPersona === 'tenantadmin'
+                    ? 'bg-amber-500/20 border-amber-500 text-amber-300 shadow-sm shadow-amber-500/20'
+                    : 'bg-slate-800/60 border-slate-700/80 text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <span className="font-bold text-white">Tenant Admin</span>
+                <span className="text-[10px] text-amber-400">account.swordnex</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTestPersona('mailboxuser')}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition border flex flex-col items-center text-center ${
+                  selectedPersona === 'mailboxuser'
+                    ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300 shadow-sm shadow-emerald-500/20'
+                    : 'bg-slate-800/60 border-slate-700/80 text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <span className="font-bold text-white">Mailbox User</span>
+                <span className="text-[10px] text-emerald-400">mail.swordnex</span>
+              </button>
+            </div>
+            <div className="text-[11px] text-slate-400 bg-slate-950/60 p-2 rounded border border-slate-800/80 flex items-center justify-between">
+              <div>
+                <span className="text-slate-500">Creds: </span>
+                <span className="text-slate-300 font-mono">
+                  {selectedPersona === 'superadmin' && 'superadmin@swordnex.com / SuperAdmin@2026!'}
+                  {selectedPersona === 'tenantadmin' && 'admin@tcs-cloud.in / TenantAdmin@2026!'}
+                  {selectedPersona === 'mailboxuser' && 'user@tcs-cloud.in / UserMail@2026!'}
+                  {selectedPersona === 'platformadmin' && 'admin@swordnex.com / SwordNex@2026!'}
+                </span>
+              </div>
+            </div>
           </div>
         )}
 

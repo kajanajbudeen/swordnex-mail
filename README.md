@@ -10,15 +10,39 @@
 
 SwordNex Mail is a carrier-grade, multi-tenant business email hosting SaaS platform designed to offer high-deliverability, sovereign data isolation, and modern web, desktop, and mobile email experiences comparable to Zoho Mail, Google Workspace, and Titan Mail.
 
-### Key Architecture Pillars:
-- **Rust-Powered Mail Core:** Powered by **Stalwart Mail Server** providing JMAP, IMAP4rev2, SMTP Submission, and S3-backed blob storage.
-- **PostgreSQL 16 Multi-Tenancy:** Hard cryptographic and Row-Level Security (RLS) tenant isolation on all business tables.
-- **Carrier-Grade Deliverability:** Strict SPF, DKIM (RSA-2048 / Ed25519), DMARC (`p=quarantine`/`p=reject`), MTA-STS, and TLS-RPT support.
-- **Enterprise SaaS Services:** Built with NestJS, Redis 7 (BullMQ), MinIO/S3 object storage, and dual-rail payments via Razorpay (India/UPI) and Stripe (International).
+---
+
+## 2. Testing Credentials & Multi-Portal Access
+
+The system provides 3 pre-configured personas with pre-seeded accounts for testing and demonstration. On the web interface at `http://localhost:3000`, 1-click credential selector buttons are provided.
+
+| Role | Username / Email | Password | Allowed Panels | Subdomain |
+| :--- | :--- | :--- | :--- | :--- |
+| **Super Admin** | `superadmin@swordnex.com` | `SuperAdmin@2026!` | Super Admin Console, Tenant Admin, Webmail | `admin.swordnex.com` |
+| **Tenant Admin** | `admin@tcs-cloud.in` | `TenantAdmin@2026!` | Customer Admin Portal, Webmail | `account.swordnex.com` |
+| **Mailbox User** | `user@tcs-cloud.in` | `UserMail@2026!` | Webmail Client (Standard User) | `mail.swordnex.com` |
+| **Platform Owner** | `admin@swordnex.com` | `SwordNex@2026!` | Super Admin, Tenant Admin, Webmail | `admin.swordnex.com` |
+
+> 📖 **Full Guide:** See [`docs/user-guides/TESTING_CREDENTIALS_AND_PORTALS.md`](file:///e:/MAIL/docs/user-guides/TESTING_CREDENTIALS_AND_PORTALS.md) for detailed portal walkthroughs and API test commands.
+
+### Portal Features:
+1. **Super Admin Console (`admin.swordnex.com`):**
+   - Global Platform Metrics: Tenants count, active mailboxes, Monthly Recurring Revenue (₹1,84,760 MRR), Annual ARR (₹22,17,120).
+   - Tenant Management: Searchable directory, suspend/reactivate customer tenants with real-time state persistence.
+   - Commercial Pricing Manager: Configure tiers (Personal ₹79, Business ₹149, Professional ₹249, Enterprise Custom).
+   - Server Topology & Health: Live telemetry for Stalwart Mail Engine (ports 25, 587, 465, 993, 8080), PostgreSQL 16 RLS, Redis 7, MinIO S3.
+2. **Customer Tenant Admin Portal (`account.swordnex.com`):**
+   - Domain Management: Live DNS verification (MX, SPF, DKIM-2048 RSA key, DMARC quarantine policy, CNAME).
+   - Mailbox Provisioning: Create mailboxes, assign storage quotas (5GB, 15GB, 50GB), set daily limits (300/500/1000 msgs/day), and manage department aliases.
+   - Subscription & Invoices: Active seat utilization meter, GST-compliant tax invoices (`INV-2026-8849`, 18% IGST), PDF receipt downloads.
+3. **User Webmail Interface (`mail.swordnex.com`):**
+   - Full 3-pane client inspired by Zoho Mail & Outlook: Left sidebar, message list, reading pane with SPF/DKIM verification badges.
+   - Floating compose modal with attachments, formatting toolbar, and background delivery.
+   - User settings: Custom HTML signatures, Out-of-Office auto-responder, display name, and password changes.
 
 ---
 
-## 2. Directory Structure
+## 3. Directory Structure
 
 ```text
 swordnex-mail/

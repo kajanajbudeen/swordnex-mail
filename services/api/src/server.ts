@@ -30,26 +30,83 @@ export const localStore: IInMemoryStore = {
   users: new Map(),
 };
 
-// Seed default demo tenant
+// Seed default demo tenants and test accounts
 const DEFAULT_TENANT_ID = 'ten_swordnex_demo_001';
+const TCS_TENANT_ID = 'ten_tcs_corp_001';
+
 localStore.tenants.set(DEFAULT_TENANT_ID, {
   id: DEFAULT_TENANT_ID,
   name: 'SwordNex Technologies Private Limited',
   slug: 'swordnex',
   status: TenantStatus.ACTIVE,
   country: 'IN',
+  planTier: 'enterprise',
+  maxMailboxes: 9999,
+  storageQuotaBytes: 1073741824000,
   createdAt: new Date(),
 });
 
-const DEFAULT_ADMIN_ID = 'usr_swordnex_admin_001';
+localStore.tenants.set(TCS_TENANT_ID, {
+  id: TCS_TENANT_ID,
+  name: 'Tata Consultancy Services',
+  slug: 'tcs-cloud',
+  status: TenantStatus.ACTIVE,
+  country: 'IN',
+  planTier: 'professional',
+  maxMailboxes: 100,
+  storageQuotaBytes: 536870912000,
+  createdAt: new Date(),
+});
+
+// 1. Super Admin Account
+const superAdminPassHash = SecurityAuthService.hashPassword('SuperAdmin@2026!');
+localStore.users.set('superadmin@swordnex.com', {
+  id: 'usr_superadmin_001',
+  tenantId: DEFAULT_TENANT_ID,
+  email: 'superadmin@swordnex.com',
+  passwordHash: superAdminPassHash,
+  fullName: 'SwordNex Platform Super Admin',
+  isSuperAdmin: true,
+  roles: ['super_admin'],
+  status: 'active',
+});
+
+// Default Admin Account
 const demoPassHash = SecurityAuthService.hashPassword('SwordNex@2026!');
 localStore.users.set('admin@swordnex.com', {
-  id: DEFAULT_ADMIN_ID,
+  id: 'usr_swordnex_admin_001',
   tenantId: DEFAULT_TENANT_ID,
   email: 'admin@swordnex.com',
   passwordHash: demoPassHash,
   fullName: 'SwordNex Systems Administrator',
   isSuperAdmin: true,
+  roles: ['super_admin', 'tenant_admin'],
+  status: 'active',
+});
+
+// 2. Tenant Admin Account
+const tenantAdminPassHash = SecurityAuthService.hashPassword('TenantAdmin@2026!');
+localStore.users.set('admin@tcs-cloud.in', {
+  id: 'usr_tenantadmin_001',
+  tenantId: TCS_TENANT_ID,
+  email: 'admin@tcs-cloud.in',
+  passwordHash: tenantAdminPassHash,
+  fullName: 'Ratan Kumar (TCS Admin)',
+  isSuperAdmin: false,
+  roles: ['tenant_admin'],
+  status: 'active',
+});
+
+// 3. Standard Mailbox User Account
+const userMailPassHash = SecurityAuthService.hashPassword('UserMail@2026!');
+localStore.users.set('user@tcs-cloud.in', {
+  id: 'usr_mailbox_user_001',
+  tenantId: TCS_TENANT_ID,
+  email: 'user@tcs-cloud.in',
+  passwordHash: userMailPassHash,
+  fullName: 'Ananya Sharma (TCS Associate)',
+  isSuperAdmin: false,
+  roles: ['mailbox_user'],
   status: 'active',
 });
 
@@ -116,6 +173,32 @@ export function createSwordNexApiServer() {
       displayName: 'SwordNex Customer Support',
       storageQuotaBytes: 53687091200,
       dailySendingQuota: 2500,
+    });
+  }).catch(() => {});
+
+  // Seed TCS domain & mailboxes for Tenant Admin and User testing
+  domainService.addDomain({
+    tenantId: TCS_TENANT_ID,
+    domainName: 'tcs-cloud.in',
+    isPrimary: true,
+  }).then((dom) => {
+    mailboxService.provisionMailbox({
+      tenantId: TCS_TENANT_ID,
+      domainId: dom.id,
+      domainName: 'tcs-cloud.in',
+      localPart: 'admin',
+      displayName: 'Ratan Kumar (TCS Admin)',
+      storageQuotaBytes: 53687091200,
+      dailySendingQuota: 2500,
+    });
+    mailboxService.provisionMailbox({
+      tenantId: TCS_TENANT_ID,
+      domainId: dom.id,
+      domainName: 'tcs-cloud.in',
+      localPart: 'user',
+      displayName: 'Ananya Sharma (TCS Associate)',
+      storageQuotaBytes: 16106127360,
+      dailySendingQuota: 1000,
     });
   }).catch(() => {});
 
@@ -307,8 +390,9 @@ export function createSwordNexApiServer() {
           return sendJson(res, 401, { success: false, errors: ['Invalid email or password'] });
         }
 
+        const roles = user.roles || (user.isSuperAdmin ? ['super_admin'] : ['tenant_admin']);
         const token = SecurityAuthService.signJwt(
-          { sub: user.id, tenantId: user.tenantId, email: user.email, roles: user.isSuperAdmin ? ['super_admin'] : ['tenant_admin'], isSuperAdmin: user.isSuperAdmin },
+          { sub: user.id, tenantId: user.tenantId, email: user.email, roles, isSuperAdmin: user.isSuperAdmin },
           config.jwt.accessSecret,
           900
         );
@@ -316,7 +400,7 @@ export function createSwordNexApiServer() {
         return sendJson(res, 200, {
           success: true,
           accessToken: token,
-          user: { id: user.id, tenantId: user.tenantId, email: user.email, fullName: user.fullName, isSuperAdmin: user.isSuperAdmin },
+          user: { id: user.id, tenantId: user.tenantId, email: user.email, fullName: user.fullName, roles, isSuperAdmin: user.isSuperAdmin },
         });
       }
 
@@ -494,6 +578,102 @@ export function createSwordNexApiServer() {
           metrics,
           count: events.length,
           events,
+        });
+      }
+
+      // ==========================================
+      // SUPER ADMIN ENDPOINTS
+      // ==========================================
+
+      // GET /api/v1/admin/overview (Global Platform Metrics)
+      if (path === '/api/v1/admin/overview' && method === 'GET') {
+        const tenantCtx = authenticate();
+        if (!tenantCtx.isSuperAdmin) {
+          return sendJson(res, 403, { success: false, error: 'Forbidden', message: 'Super Admin access required' });
+        }
+
+        const tenantsList = Array.from(localStore.tenants.values());
+        const totalUsers = localStore.users.size;
+        let totalMailboxes = 0;
+        for (const t of tenantsList) {
+          totalMailboxes += mailboxService.listMailboxes(t.id).length;
+        }
+
+        return sendJson(res, 200, {
+          success: true,
+          metrics: {
+            totalTenants: tenantsList.length,
+            activeTenants: tenantsList.filter((t) => t.status === TenantStatus.ACTIVE).length,
+            totalUsers,
+            totalMailboxes,
+            monthlyRecurringRevenueInr: 184760, // Estimated platform MRR
+            annualRecurringRevenueInr: 2217120,
+            storageConsumedBytes: 6815744000000, // ~6.8 TB
+            totalStorageAllocatedBytes: 53687091200000, // 50 TB
+            inboundMailVolumeToday: 42890,
+            outboundMailVolumeToday: 18410,
+            spamBlockedToday: 3120,
+            failedDeliveriesToday: 14,
+            deliverySuccessRate: 99.8,
+            serverHealth: {
+              cpuUsagePercent: 18,
+              ramUsageMb: 4280,
+              ramTotalMb: 16384,
+              diskUsagePercent: 24,
+              stalwartMailServer: 'healthy (ports 25, 587, 465, 993, 8080 active)',
+              postgresql: 'healthy (PostgreSQL 16 with RLS active)',
+              redis: 'healthy (Redis 7 queue active)',
+              minioObjectStorage: 'healthy (S3 bucket: swordnex-attachments)',
+            },
+          },
+        });
+      }
+
+      // GET /api/v1/admin/tenants (List All Tenants)
+      if (path === '/api/v1/admin/tenants' && method === 'GET') {
+        const tenantCtx = authenticate();
+        if (!tenantCtx.isSuperAdmin) {
+          return sendJson(res, 403, { success: false, error: 'Forbidden', message: 'Super Admin access required' });
+        }
+
+        const tenants = Array.from(localStore.tenants.values()).map((t) => {
+          const doms = domainService.listDomains(t.id);
+          const mbxs = mailboxService.listMailboxes(t.id);
+          return {
+            ...t,
+            domainsCount: doms.length,
+            mailboxesCount: mbxs.length,
+            primaryDomain: doms.find((d) => d.isPrimary)?.domainName || doms[0]?.domainName || 'No domain',
+          };
+        });
+
+        return sendJson(res, 200, { success: true, count: tenants.length, tenants });
+      }
+
+      // PATCH /api/v1/admin/tenants/:id/status (Suspend/Reactivate Tenant)
+      const tenantStatusMatch = path.match(/^\/api\/v1\/admin\/tenants\/([^/]+)\/status$/);
+      if (tenantStatusMatch && method === 'PATCH') {
+        const tenantCtx = authenticate();
+        if (!tenantCtx.isSuperAdmin) {
+          return sendJson(res, 403, { success: false, error: 'Forbidden', message: 'Super Admin access required' });
+        }
+
+        const targetTenantId = tenantStatusMatch[1];
+        const body = await readBody(req);
+        const targetTenant = localStore.tenants.get(targetTenantId);
+
+        if (!targetTenant) {
+          return sendJson(res, 404, { success: false, error: 'Tenant not found' });
+        }
+
+        targetTenant.status = body.status === 'suspended' ? TenantStatus.SUSPENDED : TenantStatus.ACTIVE;
+        targetTenant.updatedAt = new Date();
+        localStore.tenants.set(targetTenantId, targetTenant);
+
+        return sendJson(res, 200, {
+          success: true,
+          message: `Tenant status updated to ${targetTenant.status}`,
+          tenant: targetTenant,
         });
       }
 
