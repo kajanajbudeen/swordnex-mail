@@ -11,25 +11,23 @@ import {
   validateMailboxLocalPart,
   validatePasswordStrength,
 } from '@swordnex/validation';
-import { PlanTier, TenantStatus, MailboxStatus } from '@swordnex/shared-types';
+import { PlanTier, TenantStatus, MailboxStatus, DeliveryStatus } from '@swordnex/shared-types';
 import { SecurityAuthService } from './modules/auth/auth.service.js';
 import { resolveTenantContext } from './common/interceptors/tenant-context.interceptor.js';
 import { DnsVerifierService } from './modules/domains/dns-verifier.service.js';
-import { generateDkimKeyPair } from '../../../scripts/generate-dkim.js';
+import { DomainProvisioningService } from './modules/domains/domains.service.js';
+import { MailboxProvisioningService } from './modules/mailboxes/mailboxes.service.js';
+import { MailDeliveryEngine } from './modules/mail/mail-delivery.service.js';
+import { generateDkimKeyPair } from './common/dkim.js';
 
 export interface IInMemoryStore {
   tenants: Map<string, any>;
   users: Map<string, any>;
-  domains: Map<string, any>;
-  mailboxes: Map<string, any[]>;
 }
 
-// In-memory data store for standalone execution / local development
 export const localStore: IInMemoryStore = {
   tenants: new Map(),
   users: new Map(),
-  domains: new Map(),
-  mailboxes: new Map(),
 };
 
 // Seed default demo tenant
@@ -55,38 +53,12 @@ localStore.users.set('admin@swordnex.com', {
   status: 'active',
 });
 
-localStore.mailboxes.set(DEFAULT_TENANT_ID, [
-  {
-    id: 'mbx_001',
-    tenantId: DEFAULT_TENANT_ID,
-    emailAddress: 'admin@swordnex.com',
-    displayName: 'SwordNex Systems Administrator',
-    status: MailboxStatus.ACTIVE,
-    storageQuotaBytes: 53687091200, // 50 GB
-    storageUsedBytes: 104857600,   // 100 MB
-    dailySendingQuota: 2500,
-    emailsSentToday: 12,
-  },
-  {
-    id: 'mbx_002',
-    tenantId: DEFAULT_TENANT_ID,
-    emailAddress: 'support@swordnex.com',
-    displayName: 'SwordNex Customer Support',
-    status: MailboxStatus.ACTIVE,
-    storageQuotaBytes: 53687091200,
-    storageUsedBytes: 420000000,
-    dailySendingQuota: 2500,
-    emailsSentToday: 84,
-  },
-]);
-
 function readBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
       if (raw.length > 10 * 1024 * 1024) {
-        // 10MB limit
         reject(new Error('Payload too large'));
       }
     });
@@ -117,13 +89,41 @@ export function createSwordNexApiServer() {
   const config = loadAppConfig();
   const startTime = Date.now();
   const dnsVerifier = new DnsVerifierService();
+  const domainService = new DomainProvisioningService(dnsVerifier);
+  const mailboxService = new MailboxProvisioningService();
+  const deliveryEngine = new MailDeliveryEngine();
+
+  // Seed default domain & mailboxes for the demo tenant
+  domainService.addDomain({
+    tenantId: DEFAULT_TENANT_ID,
+    domainName: 'swordnex.com',
+    isPrimary: true,
+  }).then((dom) => {
+    mailboxService.provisionMailbox({
+      tenantId: DEFAULT_TENANT_ID,
+      domainId: dom.id,
+      domainName: 'swordnex.com',
+      localPart: 'admin',
+      displayName: 'SwordNex Systems Administrator',
+      storageQuotaBytes: 53687091200,
+      dailySendingQuota: 2500,
+    });
+    mailboxService.provisionMailbox({
+      tenantId: DEFAULT_TENANT_ID,
+      domainId: dom.id,
+      domainName: 'swordnex.com',
+      localPart: 'support',
+      displayName: 'SwordNex Customer Support',
+      storageQuotaBytes: 53687091200,
+      dailySendingQuota: 2500,
+    });
+  }).catch(() => {});
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const method = req.method?.toUpperCase() || 'GET';
     const path = url.pathname;
 
-    // CORS pre-flight
     if (method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
@@ -132,6 +132,25 @@ export function createSwordNexApiServer() {
       });
       return res.end();
     }
+
+    // Helper for auth validation
+    const authenticate = () => {
+      const authHeader = req.headers['authorization'] || '';
+      const token = authHeader.replace(/^Bearer\s+/i, '');
+      if (!token) throw new Error('Authorization token required');
+      const decoded = SecurityAuthService.verifyJwt(token, config.jwt.accessSecret);
+      const requestedTenantId = (req.headers['x-tenant-id'] as string) || decoded.tenantId;
+      return resolveTenantContext(
+        {
+          id: decoded.sub,
+          email: decoded.email,
+          tenantId: decoded.tenantId,
+          roles: decoded.roles || [],
+          isSuperAdmin: decoded.isSuperAdmin || false,
+        },
+        requestedTenantId
+      );
+    };
 
     try {
       // 1. Root Information Banner
@@ -155,10 +174,10 @@ export function createSwordNexApiServer() {
             { path: '/api/v1/plans', method: 'GET', description: 'List commercial pricing tiers' },
             { path: '/api/v1/auth/register', method: 'POST', description: 'Register new tenant and admin' },
             { path: '/api/v1/auth/login', method: 'POST', description: 'Authenticate and receive JWT' },
-            { path: '/api/v1/domains/verify-dns', method: 'POST', description: 'Live MX/SPF/DKIM/DMARC resolution' },
-            { path: '/api/v1/dkim/generate', method: 'POST', description: 'Generate 2048-bit RSA DKIM keys' },
-            { path: '/api/v1/mailboxes', method: 'GET', description: 'List tenant mailboxes (Authenticated)' },
-            { path: '/api/v1/mailboxes', method: 'POST', description: 'Provision new mailbox (Authenticated)' },
+            { path: '/api/v1/domains', method: 'GET, POST', description: 'Manage custom domains & DNS' },
+            { path: '/api/v1/mailboxes', method: 'GET, POST', description: 'Provision & manage mailboxes' },
+            { path: '/api/v1/mail/send', method: 'POST', description: 'Send email via SMTP submission' },
+            { path: '/api/v1/mail/events', method: 'GET', description: 'Mail delivery logs & bounce metrics' },
           ],
         });
       }
@@ -181,83 +200,29 @@ export function createSwordNexApiServer() {
         });
       }
 
-      // 3. Commercial Subscription Plans
+      // 3. Plans
       if (path === '/api/v1/plans' && method === 'GET') {
         return sendJson(res, 200, {
           success: true,
           currency: 'INR',
           taxRule: '18% GST applicable for domestic billing (India)',
           plans: [
-            {
-              id: 'plan_personal',
-              name: 'Personal',
-              tier: PlanTier.PERSONAL,
-              monthlyPriceInr: 79,
-              annualPriceInr: 790,
-              monthlyPriceUsd: 1,
-              annualPriceUsd: 10,
-              storageBytesPerMailbox: 5368709120, // 5GB
-              maxMailboxes: 1,
-              dailySendingLimit: 300,
-              customDomains: 1,
-              features: ['5 GB Secure Cloud Storage', 'JMAP / IMAP / SMTP Submission', 'Webmail & Mobile Access', 'Custom Business Domain'],
-            },
-            {
-              id: 'plan_business',
-              name: 'Business',
-              tier: PlanTier.BUSINESS,
-              monthlyPriceInr: 149,
-              annualPriceInr: 1490,
-              monthlyPriceUsd: 2,
-              annualPriceUsd: 20,
-              storageBytesPerMailbox: 16106127360, // 15GB
-              maxMailboxes: 25,
-              dailySendingLimit: 1000,
-              customDomains: 3,
-              features: ['15 GB Storage per Mailbox', 'Custom Branding & Logo', 'Team Aliases & Forwarding', 'Spam & Malware Scanning', '24x7 Priority Support'],
-            },
-            {
-              id: 'plan_professional',
-              name: 'Professional',
-              tier: PlanTier.PROFESSIONAL,
-              monthlyPriceInr: 249,
-              annualPriceInr: 2490,
-              monthlyPriceUsd: 4,
-              annualPriceUsd: 40,
-              storageBytesPerMailbox: 53687091200, // 50GB
-              maxMailboxes: 100,
-              dailySendingLimit: 2500,
-              customDomains: 10,
-              features: ['50 GB High-Capacity Storage', 'Advanced Deliverability & DMARC Enforcement', 'Desktop Client (Tauri)', 'Audit Logging & Threat Metrics', 'Dedicated Account Manager'],
-            },
-            {
-              id: 'plan_enterprise',
-              name: 'Enterprise',
-              tier: PlanTier.ENTERPRISE,
-              monthlyPriceInr: 499,
-              annualPriceInr: 4990,
-              monthlyPriceUsd: 7,
-              annualPriceUsd: 70,
-              storageBytesPerMailbox: 107374182400, // 100GB+
-              maxMailboxes: 9999,
-              dailySendingLimit: 10000,
-              customDomains: 99,
-              features: ['Custom Mailbox & Storage Allocation', 'Dedicated Outbound IP Addresses', '99.99% Availability SLA', 'Enterprise Single Sign-On (SSO)', 'Custom Retention Policies'],
-            },
+            { id: 'plan_personal', name: 'Personal', tier: PlanTier.PERSONAL, monthlyPriceInr: 79, annualPriceInr: 790, storageBytesPerMailbox: 5368709120, maxMailboxes: 1, dailySendingLimit: 300 },
+            { id: 'plan_business', name: 'Business', tier: PlanTier.BUSINESS, monthlyPriceInr: 149, annualPriceInr: 1490, storageBytesPerMailbox: 16106127360, maxMailboxes: 25, dailySendingLimit: 1000 },
+            { id: 'plan_professional', name: 'Professional', tier: PlanTier.PROFESSIONAL, monthlyPriceInr: 249, annualPriceInr: 2490, storageBytesPerMailbox: 53687091200, maxMailboxes: 100, dailySendingLimit: 2500 },
+            { id: 'plan_enterprise', name: 'Enterprise', tier: PlanTier.ENTERPRISE, monthlyPriceInr: 499, annualPriceInr: 4990, storageBytesPerMailbox: 107374182400, maxMailboxes: 9999, dailySendingLimit: 10000 },
           ],
         });
       }
 
-      // 4. DKIM Key Generation
+      // 4. DKIM Generation
       if (path === '/api/v1/dkim/generate' && method === 'POST') {
         const body = await readBody(req);
         const domain = (body.domain || '').trim().toLowerCase();
         const selector = (body.selector || 'swordnex').trim().toLowerCase();
 
         const domainVal = validateDomainName(domain);
-        if (!domainVal.isValid) {
-          return sendJson(res, 400, { success: false, errors: domainVal.errors });
-        }
+        if (!domainVal.isValid) return sendJson(res, 400, { success: false, errors: domainVal.errors });
 
         const keys = generateDkimKeyPair(domain, selector);
         return sendJson(res, 201, {
@@ -274,24 +239,7 @@ export function createSwordNexApiServer() {
         });
       }
 
-      // 5. Live DNS Verification
-      if (path === '/api/v1/domains/verify-dns' && method === 'POST') {
-        const body = await readBody(req);
-        const domain = (body.domain || '').trim().toLowerCase();
-
-        const domainVal = validateDomainName(domain);
-        if (!domainVal.isValid) {
-          return sendJson(res, 400, { success: false, errors: domainVal.errors });
-        }
-
-        const report = await dnsVerifier.verifyDomain(domain);
-        return sendJson(res, 200, {
-          success: true,
-          report,
-        });
-      }
-
-      // 6. User Authentication: Register
+      // 5. Auth Register
       if (path === '/api/v1/auth/register' && method === 'POST') {
         const body = await readBody(req);
         const { companyName, adminEmail, password, fullName } = body;
@@ -302,9 +250,7 @@ export function createSwordNexApiServer() {
         const passVal = validatePasswordStrength(password || '');
         if (!passVal.isValid) return sendJson(res, 400, { success: false, errors: passVal.errors });
 
-        if (!companyName || typeof companyName !== 'string') {
-          return sendJson(res, 400, { success: false, errors: ['Company name is required'] });
-        }
+        if (!companyName) return sendJson(res, 400, { success: false, errors: ['Company name is required'] });
 
         const cleanEmail = adminEmail.trim().toLowerCase();
         if (localStore.users.has(cleanEmail)) {
@@ -335,16 +281,9 @@ export function createSwordNexApiServer() {
           createdAt: new Date(),
         };
         localStore.users.set(cleanEmail, newUser);
-        localStore.mailboxes.set(tenantId, []);
 
         const token = SecurityAuthService.signJwt(
-          {
-            sub: userId,
-            tenantId,
-            email: cleanEmail,
-            roles: ['tenant_admin'],
-            isSuperAdmin: false,
-          },
+          { sub: userId, tenantId, email: cleanEmail, roles: ['tenant_admin'], isSuperAdmin: false },
           config.jwt.accessSecret,
           900
         );
@@ -353,21 +292,14 @@ export function createSwordNexApiServer() {
           success: true,
           message: 'Tenant and administrator registered successfully',
           accessToken: token,
-          user: {
-            id: userId,
-            tenantId,
-            email: cleanEmail,
-            fullName: newUser.fullName,
-            roles: ['tenant_admin'],
-          },
+          user: { id: userId, tenantId, email: cleanEmail, fullName: newUser.fullName, roles: ['tenant_admin'] },
         });
       }
 
-      // 7. User Authentication: Login
+      // 6. Auth Login
       if (path === '/api/v1/auth/login' && method === 'POST') {
         const body = await readBody(req);
         const { email, password } = body;
-
         const cleanEmail = (email || '').trim().toLowerCase();
         const user = localStore.users.get(cleanEmail);
 
@@ -376,13 +308,7 @@ export function createSwordNexApiServer() {
         }
 
         const token = SecurityAuthService.signJwt(
-          {
-            sub: user.id,
-            tenantId: user.tenantId,
-            email: user.email,
-            roles: user.isSuperAdmin ? ['super_admin'] : ['tenant_admin'],
-            isSuperAdmin: user.isSuperAdmin,
-          },
+          { sub: user.id, tenantId: user.tenantId, email: user.email, roles: user.isSuperAdmin ? ['super_admin'] : ['tenant_admin'], isSuperAdmin: user.isSuperAdmin },
           config.jwt.accessSecret,
           900
         );
@@ -390,96 +316,185 @@ export function createSwordNexApiServer() {
         return sendJson(res, 200, {
           success: true,
           accessToken: token,
-          user: {
-            id: user.id,
-            tenantId: user.tenantId,
-            email: user.email,
-            fullName: user.fullName,
-            isSuperAdmin: user.isSuperAdmin,
-          },
+          user: { id: user.id, tenantId: user.tenantId, email: user.email, fullName: user.fullName, isSuperAdmin: user.isSuperAdmin },
         });
       }
 
-      // 8. Mailboxes (Authenticated & Multi-Tenant Protected)
-      if (path === '/api/v1/mailboxes') {
-        // Authenticate bearer token
-        const authHeader = req.headers['authorization'] || '';
-        const token = authHeader.replace(/^Bearer\s+/i, '');
+      // ==========================================
+      // PHASE 2: DOMAIN MANAGEMENT ENDPOINTS
+      // ==========================================
 
-        if (!token) {
-          return sendJson(res, 401, { success: false, errors: ['Authorization token required'] });
-        }
+      // GET /api/v1/domains (List Tenant Domains)
+      if (path === '/api/v1/domains' && method === 'GET') {
+        const tenantCtx = authenticate();
+        const list = domainService.listDomains(tenantCtx.tenantId);
+        return sendJson(res, 200, { success: true, count: list.length, domains: list });
+      }
 
-        let decodedUser: any;
+      // POST /api/v1/domains (Add New Domain)
+      if (path === '/api/v1/domains' && method === 'POST') {
+        const tenantCtx = authenticate();
+        const body = await readBody(req);
+        const { domainName, isPrimary } = body;
+
         try {
-          decodedUser = SecurityAuthService.verifyJwt(token, config.jwt.accessSecret);
+          const newDomain = await domainService.addDomain({
+            tenantId: tenantCtx.tenantId,
+            domainName,
+            isPrimary,
+          });
+          return sendJson(res, 201, {
+            success: true,
+            message: 'Domain added. Configure the DNS records below to verify ownership.',
+            domain: newDomain,
+          });
         } catch (err: any) {
-          return sendJson(res, 401, { success: false, errors: [`Token invalid: ${err.message}`] });
+          return sendJson(res, 400, { success: false, error: err.message });
         }
+      }
 
-        const requestedTenantId = (req.headers['x-tenant-id'] as string) || decodedUser.tenantId;
-        const tenantCtx = resolveTenantContext(
-          {
-            id: decodedUser.sub,
-            email: decodedUser.email,
-            tenantId: decodedUser.tenantId,
-            roles: decodedUser.roles || [],
-            isSuperAdmin: decodedUser.isSuperAdmin || false,
-          },
-          requestedTenantId
-        );
-
-        // GET: List mailboxes for this tenant
-        if (method === 'GET') {
-          const list = localStore.mailboxes.get(tenantCtx.tenantId) || [];
+      // POST /api/v1/domains/:id/verify (Trigger Live DNS Verification)
+      const verifyMatch = path.match(/^\/api\/v1\/domains\/([^/]+)\/verify$/);
+      if (verifyMatch && method === 'POST') {
+        const tenantCtx = authenticate();
+        const domainId = verifyMatch[1];
+        try {
+          const result = await domainService.verifyDomainDns(domainId, tenantCtx.tenantId);
           return sendJson(res, 200, {
             success: true,
-            tenantId: tenantCtx.tenantId,
-            count: list.length,
-            mailboxes: list,
+            domain: result.domain,
+            report: result.report,
           });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
         }
+      }
 
-        // POST: Provision new mailbox
-        if (method === 'POST') {
-          const body = await readBody(req);
-          const { localPart, domain, displayName, password } = body;
+      // ==========================================
+      // PHASE 2: MAILBOX MANAGEMENT ENDPOINTS
+      // ==========================================
 
-          const localPartVal = validateMailboxLocalPart(localPart || '');
-          if (!localPartVal.isValid) return sendJson(res, 400, { success: false, errors: localPartVal.errors });
+      // GET /api/v1/mailboxes
+      if (path === '/api/v1/mailboxes' && method === 'GET') {
+        const tenantCtx = authenticate();
+        const list = mailboxService.listMailboxes(tenantCtx.tenantId);
+        return sendJson(res, 200, { success: true, tenantId: tenantCtx.tenantId, count: list.length, mailboxes: list });
+      }
 
-          const domainVal = validateDomainName(domain || '');
-          if (!domainVal.isValid) return sendJson(res, 400, { success: false, errors: domainVal.errors });
+      // POST /api/v1/mailboxes (Provision Mailbox)
+      if (path === '/api/v1/mailboxes' && method === 'POST') {
+        const tenantCtx = authenticate();
+        const body = await readBody(req);
+        const { localPart, domain, domainId, displayName, password, storageQuotaBytes, dailySendingQuota } = body;
 
-          const emailAddress = `${localPart.trim().toLowerCase()}@${domain.trim().toLowerCase()}`;
-
-          const currentList = localStore.mailboxes.get(tenantCtx.tenantId) || [];
-          if (currentList.some((m) => m.emailAddress === emailAddress)) {
-            return sendJson(res, 409, { success: false, errors: ['Mailbox with this email address already exists'] });
-          }
-
-          const newMailbox = {
-            id: `mbx_${Date.now()}`,
+        try {
+          const mailbox = await mailboxService.provisionMailbox({
             tenantId: tenantCtx.tenantId,
-            emailAddress,
-            displayName: displayName || localPart,
-            status: MailboxStatus.ACTIVE,
-            storageQuotaBytes: 16106127360, // 15GB default
-            storageUsedBytes: 0,
-            dailySendingQuota: 1000,
-            emailsSentToday: 0,
-            createdAt: new Date(),
-          };
-
-          currentList.push(newMailbox);
-          localStore.mailboxes.set(tenantCtx.tenantId, currentList);
+            domainId: domainId || 'dom_default',
+            domainName: domain || 'swordnex.com',
+            localPart,
+            displayName,
+            password,
+            storageQuotaBytes,
+            dailySendingQuota,
+          });
 
           return sendJson(res, 201, {
             success: true,
             message: 'Mailbox provisioned successfully and synced with Stalwart engine',
-            mailbox: newMailbox,
+            mailbox,
           });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
         }
+      }
+
+      // POST /api/v1/mailboxes/:id/aliases (Add Alias)
+      const aliasMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)\/aliases$/);
+      if (aliasMatch && method === 'POST') {
+        const tenantCtx = authenticate();
+        const mailboxId = aliasMatch[1];
+        const body = await readBody(req);
+        try {
+          const alias = await mailboxService.addAlias(mailboxId, tenantCtx.tenantId, body.aliasEmail);
+          return sendJson(res, 201, { success: true, alias });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
+      }
+
+      // GET /api/v1/mailboxes/:id/aliases (List Aliases)
+      if (aliasMatch && method === 'GET') {
+        const tenantCtx = authenticate();
+        const mailboxId = aliasMatch[1];
+        try {
+          const aliases = mailboxService.listAliases(mailboxId, tenantCtx.tenantId);
+          return sendJson(res, 200, { success: true, count: aliases.length, aliases });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
+      }
+
+      // PATCH /api/v1/mailboxes/:id (Update Mailbox Status/Quota)
+      const mailboxIdMatch = path.match(/^\/api\/v1\/mailboxes\/([^/]+)$/);
+      if (mailboxIdMatch && method === 'PATCH') {
+        const tenantCtx = authenticate();
+        const mailboxId = mailboxIdMatch[1];
+        const body = await readBody(req);
+        try {
+          const updated = await mailboxService.updateMailbox(mailboxId, tenantCtx.tenantId, body);
+          return sendJson(res, 200, { success: true, mailbox: updated });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
+      }
+
+      // ==========================================
+      // PHASE 2: EMAIL TRANSMISSION & EVENTS
+      // ==========================================
+
+      // POST /api/v1/mail/send (Send Outgoing Email)
+      if (path === '/api/v1/mail/send' && method === 'POST') {
+        const tenantCtx = authenticate();
+        const body = await readBody(req);
+        try {
+          const sendResult = await deliveryEngine.sendEmail({
+            tenantId: tenantCtx.tenantId,
+            mailboxId: body.mailboxId,
+            from: body.from,
+            to: Array.isArray(body.to) ? body.to : [body.to],
+            cc: body.cc,
+            bcc: body.bcc,
+            subject: body.subject || '(No Subject)',
+            text: body.text,
+            html: body.html,
+          });
+
+          return sendJson(res, 200, {
+            success: true,
+            message: 'Email dispatched to Stalwart SMTP queue',
+            messageId: sendResult.messageId,
+            status: sendResult.status,
+            events: sendResult.events,
+          });
+        } catch (err: any) {
+          return sendJson(res, 400, { success: false, error: err.message });
+        }
+      }
+
+      // GET /api/v1/mail/events (List Delivery Logs & Metrics)
+      if (path === '/api/v1/mail/events' && method === 'GET') {
+        const tenantCtx = authenticate();
+        const mailboxId = url.searchParams.get('mailboxId') || undefined;
+        const events = deliveryEngine.listEvents(tenantCtx.tenantId, mailboxId);
+        const metrics = deliveryEngine.getTenantMetrics(tenantCtx.tenantId);
+
+        return sendJson(res, 200, {
+          success: true,
+          metrics,
+          count: events.length,
+          events,
+        });
       }
 
       // 404 Route Not Found
@@ -489,13 +504,17 @@ export function createSwordNexApiServer() {
         message: `Endpoint ${method} ${path} does not exist on SwordNex Mail API`,
       });
     } catch (err: any) {
-      return sendJson(res, 500, {
+      const isAuthError = err.message.includes('token') || err.message.includes('Unauthenticated');
+      const isSecurityViolation = err.name === 'TenantSecurityViolationError' || err.message.includes('Cross-tenant');
+
+      const statusCode = isAuthError ? 401 : isSecurityViolation ? 403 : 500;
+      return sendJson(res, statusCode, {
         success: false,
-        error: 'InternalServerError',
+        error: isSecurityViolation ? 'TenantSecurityViolation' : isAuthError ? 'Unauthorized' : 'InternalServerError',
         message: err.message,
       });
     }
   });
 
-  return { server, port: config.apiPort };
+  return { server, port: config.apiPort, domainService, mailboxService, deliveryEngine };
 }
