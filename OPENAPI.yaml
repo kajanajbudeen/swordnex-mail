@@ -1,0 +1,523 @@
+openapi: 3.0.3
+info:
+  title: SwordNex Mail 2.5.1 REST API Specification
+  description: |
+    Comprehensive, sovereign, multi-tenant enterprise email hosting, productivity, migration, zero-trust security, and transactional relay REST API.
+    Owned & Operated by SwordNex Technologies Private Limited ("Your Trust, Our Mission").
+  version: 2.5.1
+  contact:
+    name: SwordNex Engineering & Architecture Team
+    url: https://mail.swordnex.com
+    email: support@swordnex.com
+  license:
+    name: Proprietary Commercial License
+    url: https://mail.swordnex.com/legal/terms
+servers:
+  - url: https://mail.swordnex.com
+    description: Production Carrier Host
+  - url: http://localhost:4000
+    description: Local Development & CI/CD Sandbox
+
+tags:
+  - name: System & Discovery
+    description: Service discovery, Prometheus telemetry, and cluster health status
+  - name: Authentication & Identity
+    description: Enterprise IAM, JWT rotation, FIDO2 Passkeys, TOTP MFA, and SAML 2.0 / OIDC
+  - name: Webmail & Productivity
+    description: RFC 5322 messages, drafts, folders, labels, snooze, EML import/export, and AI assistant
+  - name: Customer Administration
+    description: Hosted domains, DKIM rotation, mailbox quotas, DLP policies, devices, and seat billing
+  - name: Platform SuperAdmin
+    description: Multi-tenant governance, audit trail streaming, legal hold, and affiliate commissions
+  - name: Transactional SMTP Relay
+    description: Scoped API keys, high-throughput outbound dispatch, suppression blacklist, and deliverability
+
+paths:
+  /:
+    get:
+      tags: [System & Discovery]
+      summary: Root Service Discovery
+      operationId: getServiceDiscovery
+      responses:
+        '200':
+          description: Service hierarchy and platform metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiscoveryResponse'
+
+  /health:
+    get:
+      tags: [System & Discovery]
+      summary: Dependency Health & Readiness Check
+      operationId: getHealthStatus
+      responses:
+        '200':
+          description: Cluster service status (PostgreSQL, Stalwart, ClamAV, Redis, MinIO)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /metrics:
+    get:
+      tags: [System & Discovery]
+      summary: Prometheus Telemetry Metrics
+      operationId: getPrometheusMetrics
+      responses:
+        '200':
+          description: Prometheus exposition metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/system/status:
+    get:
+      tags: [System & Discovery]
+      summary: Public Cluster Operational Status
+      operationId: getPublicSystemStatus
+      responses:
+        '200':
+          description: Real-time subsystem operational indicators
+
+  /api/auth/login:
+    post:
+      tags: [Authentication & Identity]
+      summary: User & Administrator Authentication
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                totpCode:
+                  type: string
+                  example: "123456"
+      responses:
+        '200':
+          description: Login successful or MFA code / enrollment required
+        '401':
+          description: Invalid email, password, or TOTP verification failure
+        '403':
+          description: Production credential guard rejection
+
+  /api/auth/refresh-token:
+    post:
+      tags: [Authentication & Identity]
+      summary: Refresh Access Token with Family Rotation
+      operationId: refreshToken
+      responses:
+        '200':
+          description: Rotated token pair issued
+        '401':
+          description: Token reuse attack detected; entire token family terminated
+
+  /api/auth/logout:
+    post:
+      tags: [Authentication & Identity]
+      summary: Session Revocation & Logout
+      operationId: logout
+      responses:
+        '200':
+          description: Logged out successfully
+
+  /api/auth/2fa/setup:
+    post:
+      tags: [Authentication & Identity]
+      summary: Generate TOTP MFA Secret & QR URI
+      operationId: setup2FA
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Secret key and otpauth URL returned
+
+  /api/auth/2fa/verify:
+    post:
+      tags: [Authentication & Identity]
+      summary: Verify & Formally Activate TOTP MFA
+      operationId: verify2FA
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  example: "854912"
+      responses:
+        '200':
+          description: MFA formally activated for account
+
+  /api/mail/messages:
+    get:
+      tags: [Webmail & Productivity]
+      summary: List Mailbox Messages
+      operationId: listMessages
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: folder
+          in: query
+          schema:
+            type: string
+            default: inbox
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: List of mailbox messages
+
+  /api/mail/send:
+    post:
+      tags: [Webmail & Productivity]
+      summary: Compose & Dispatch Email Message
+      operationId: sendEmail
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendEmailRequest'
+      responses:
+        '200':
+          description: Message queued or delivered
+
+  /api/mail/messages/import:
+    post:
+      tags: [Webmail & Productivity]
+      summary: Import RFC 822 EML Message
+      operationId: importEmlMessage
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rawEml:
+                  type: string
+                subject:
+                  type: string
+                folder:
+                  type: string
+                  default: inbox
+      responses:
+        '201':
+          description: Message imported and indexed successfully
+
+  /api/mail/account/export:
+    post:
+      tags: [Webmail & Productivity]
+      summary: Export Customer Mailbox & Personal Data Archive
+      operationId: exportAccountData
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format:
+                  type: string
+                  enum: [JSON, EML, MBOX]
+                  default: JSON
+      responses:
+        '200':
+          description: Export bundle generated
+
+  /api/mail/connected-accounts/providers:
+    get:
+      tags: [Webmail & Productivity]
+      summary: List Supported External Email Providers
+      operationId: listConnectedProviders
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Supported mailbox and transactional relay providers
+
+  /api/mail/connected-accounts/{id}/sync:
+    post:
+      tags: [Webmail & Productivity]
+      summary: Trigger Background Synchronization for External Account
+      operationId: syncConnectedAccount
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Synchronization job queued
+
+  /api/mail/ai/draft:
+    post:
+      tags: [Webmail & Productivity]
+      summary: Generate AI Email Draft
+      operationId: generateAIDraft
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                tone:
+                  type: string
+                  enum: [professional, concise, friendly, urgent]
+      responses:
+        '200':
+          description: Generated email subject and body
+
+  /api/mail/ai/phishing-check:
+    post:
+      tags: [Webmail & Productivity]
+      summary: AI Phishing & Prompt Injection Analysis
+      operationId: checkPhishing
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sender, subject, content]
+              properties:
+                sender:
+                  type: string
+                subject:
+                  type: string
+                content:
+                  type: string
+      responses:
+        '200':
+          description: Phishing risk score, indicators, and prompt injection verdicts
+
+  /api/admin/devices:
+    get:
+      tags: [Customer Administration]
+      summary: List Registered Corporate Devices
+      operationId: listDevices
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of enrolled mobile and desktop devices
+
+  /api/admin/devices/{deviceId}/wipe:
+    post:
+      tags: [Customer Administration]
+      summary: Transmit Remote Wipe Command to Device
+      operationId: wipeDevice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remote wipe payload queued; cryptographic keys revoked
+
+  /api/admin/subscription/plans:
+    get:
+      tags: [Customer Administration]
+      summary: List Seat-Based Subscription Plans & Pricing
+      operationId: getSubscriptionPlans
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active commercial seat plans (Lite, Business, Pro, Enterprise)
+
+  /api/admin/billing/subscribe:
+    post:
+      tags: [Customer Administration]
+      summary: Provision Subscription with Indian GST Place-of-Supply Engine
+      operationId: createSubscription
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId, seats, stateCode]
+              properties:
+                planId:
+                  type: string
+                  enum: [LITE_49, BIZ_99, PRO_199, ENT_CUSTOM]
+                seats:
+                  type: integer
+                  minimum: 1
+                billingCycle:
+                  type: string
+                  enum: [monthly, annual]
+                stateCode:
+                  type: string
+                  example: "33"
+      responses:
+        '200':
+          description: Subscription activated and tax invoice calculated
+
+  /api/admin/billing/resellers/payouts:
+    post:
+      tags: [Customer Administration]
+      summary: Process Reseller Partner Payout with Durable Idempotency
+      operationId: processResellerPayout
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resellerId, amountInr]
+              properties:
+                resellerId:
+                  type: string
+                amountInr:
+                  type: number
+                idempotencyKey:
+                  type: string
+      responses:
+        '201':
+          description: Payout disbursed with audit record
+        '409':
+          description: Duplicate payout rejected
+
+  /api/relay/send:
+    post:
+      tags: [Transactional SMTP Relay]
+      summary: Submit Transactional Email via Scoped Bearer Key
+      operationId: sendTransactionalEmail
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, subject, html]
+              properties:
+                from:
+                  type: string
+                to:
+                  type: string
+                subject:
+                  type: string
+                html:
+                  type: string
+      responses:
+        '200':
+          description: Email accepted and queued for carrier delivery
+        '403':
+          description: Recipient suppressed or API key invalid
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Bearer swk_live_...
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: swordnex_refresh
+
+  schemas:
+    DiscoveryResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        domain:
+          type: string
+        status:
+          type: string
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        uptimeSeconds:
+          type: integer
+        services:
+          type: object
+
+    SendEmailRequest:
+      type: object
+      required: [to, subject, bodyHtml]
+      properties:
+        to:
+          type: array
+          items:
+            type: string
+        cc:
+          type: array
+          items:
+            type: string
+        bcc:
+          type: array
+          items:
+            type: string
+        subject:
+          type: string
+        bodyHtml:
+          type: string
+        attachments:
+          type: array
+          items:
+            type: object

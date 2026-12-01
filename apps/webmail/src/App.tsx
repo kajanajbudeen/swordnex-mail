@@ -8,13 +8,32 @@ import { MessageListPane } from './components/mail/MessageListPane';
 import { ReadingPane } from './components/mail/ReadingPane';
 import { ComposeModal } from './components/mail/ComposeModal';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { ForcePasswordModal } from './components/auth/ForcePasswordModal';
 import { SuperAdminPortal } from './components/admin/SuperAdminPortal';
 import { CustomerAdminPortal } from './components/admin/CustomerAdminPortal';
 import { ArrowLeft } from 'lucide-react';
 
 export const AppContent: React.FC = () => {
   const { user, isLoading, currentPortal } = useAuth();
-  const { selectedMessage, setSelectedMessage } = useMail();
+  const { selectedMessage, setSelectedMessage, openCompose } = useMail();
+
+  // Keyboard Shortcuts (c = compose, Escape = deselect message)
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        openCompose();
+      } else if (e.key === 'Escape') {
+        setSelectedMessage(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [openCompose, setSelectedMessage]);
 
   if (isLoading) {
     return (
@@ -81,9 +100,10 @@ export const AppContent: React.FC = () => {
         </div>
       )}
 
-      {/* Compose Window & Settings Dialog */}
+      {/* Compose Window, Settings Dialog & Security Modals */}
       <ComposeModal />
       <SettingsModal />
+      <ForcePasswordModal />
     </div>
   );
 };

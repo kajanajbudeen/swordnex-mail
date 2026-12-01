@@ -1,0 +1,17 @@
+[package]
+name = "swordnex-mail"
+version = "2.0.0"
+description = "SwordNex Mail Enterprise Desktop Application"
+authors = ["SwordNex Technologies Private Limited"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "1.5.1", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+tauri = { version = "1.5.4", features = ["system-tray", "notification", "shell-open"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

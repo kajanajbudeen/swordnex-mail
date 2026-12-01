@@ -116,7 +116,7 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
               <div className="text-xl font-bold text-white">{metrics.totalTenants}</div>
               <div className="text-[10px] text-emerald-400 mt-0.5">
-                {metrics.activeTenants} active, 1 suspended
+                {metrics.activeTenants} active, {Math.max(0, metrics.totalTenants - metrics.activeTenants)} suspended
               </div>
             </div>
 

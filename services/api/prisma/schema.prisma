@@ -1,0 +1,1782 @@
+// SwordNex Mail 2.4 — Enterprise Multi-Tenant Email Hosting & SaaS Platform
+// Master Prisma Schema for PostgreSQL
+// Company: SwordNex Technologies Private Limited
+// Platform: mail.swordnex.com
+// Version: 2.4.0
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum AccountRole {
+  SUPERADMIN
+  PLATFORM_ADMIN
+  SECURITY_ADMIN
+  SUPPORT_ADMIN
+  FINANCE_ADMIN
+  ORG_OWNER
+  ORG_ADMIN
+  DOMAIN_ADMIN
+  DEPARTMENT_ADMIN
+  HELPDESK_ADMIN
+  COMPLIANCE_OFFICER
+  ADMIN
+  USER
+  DELEGATED_USER
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+  LOCKED
+}
+
+enum DomainStatus {
+  VERIFIED
+  PENDING
+  FAILED
+}
+
+enum MailFolder {
+  inbox
+  sent
+  drafts
+  trash
+  spam
+  archive
+  snoozed
+  scheduled
+  quarantine
+  custom
+}
+
+enum DelegationPermission {
+  READ_ONLY
+  READ_AND_REPLY
+  SEND_AS
+  SEND_ON_BEHALF
+  FULL_ACCESS
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  WAITING
+  COMPLETED
+  CANCELLED
+}
+
+enum MigrationStatus {
+  PENDING
+  CONNECTING
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum QuarantineReason {
+  SPAM
+  MALWARE
+  SUSPICIOUS_ATTACHMENT
+  PHISHING
+  DLP_VIOLATION
+  POLICY_BLOCKED
+}
+
+enum QuarantineStatus {
+  QUARANTINED
+  RELEASED
+  DELETED
+  EXPIRED
+}
+
+// ==========================================
+// 1. ORGANIZATIONS & MULTI-TENANCY
+// ==========================================
+
+model Organization {
+  id                  String               @id @default(uuid())
+  name                String
+  slug                String               @unique
+  logoUrl             String?
+  primaryColor        String?              @default("#0284c7")
+  industry            String?
+  website             String?
+  status              AccountStatus        @default(ACTIVE)
+  maxDomains          Int                  @default(10)
+  maxMailboxes        Int                  @default(100)
+  storageQuotaBytes   BigInt               @default(107374182400) // 100 GB default
+  storageUsedBytes    BigInt               @default(0)
+  enforce2FA          Boolean              @default(false)
+  ssoEnabled          Boolean              @default(false)
+  ssoProvider         String?              // SAML2, OIDC, ENTRA, GOOGLE
+  ssoMetadataUrl      String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  domains             Domain[]
+  members             OrganizationMember[]
+  departments         Department[]
+  sharedMailboxes     SharedMailbox[]
+  retentionPolicies   RetentionPolicy[]
+  legalHolds          LegalHold[]
+  dlpPolicies         DLPPolicy[]
+  subscriptions       Subscription[]
+  invoices            Invoice[]
+  auditLogs           AuditLog[]
+  supportTickets      SupportTicket[]
+  aiUsages            AIUsage[]
+  employeeWorkflows   EmployeeWorkflow[]
+  teamFiles           TeamFile[]
+  payments            Payment[]
+  resellerTenants     ResellerTenant[]
+  storageAddOns       StorageAddOn[]
+  relayApiKeys        RelayApiKey[]
+  suppressionEntries  SuppressionEntry[]
+  referrals           Referral[]
+  roles               RoleDefinition[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String        @id @default(uuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  departmentId   String?
+  department     Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  role           AccountRole   @default(USER)
+  designation    String?
+  isOwner        Boolean       @default(false)
+  joinedAt       DateTime      @default(now())
+
+  @@unique([organizationId, userId])
+  @@map("organization_members")
+}
+
+model Department {
+  id             String               @id @default(uuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String               // HR, Finance, Sales, Marketing, Dev, Support
+  code           String?
+  description    String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  members        OrganizationMember[]
+  sharedMailbox  SharedMailbox[]
+  teamFiles      TeamFile[]
+
+  @@unique([organizationId, name])
+  @@map("departments")
+}
+
+// ==========================================
+// 2. DOMAINS & DNS DELIVERABILITY
+// ==========================================
+
+model Domain {
+  id                String         @id @default(uuid())
+  organizationId    String?
+  organization      Organization?  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  name              String         @unique
+  isPrimary         Boolean        @default(false)
+  status            DomainStatus   @default(PENDING)
+  verificationToken String?
+  catchAllMailboxId String?
+  dkimSelector      String         @default("swordnex")
+  dkimPrivateKey    String?        @db.Text
+  dkimPublicKey     String?        @db.Text
+  spfRecord         String?
+  dmarcRecord       String?
+  mtaStsEnabled     Boolean        @default(true)
+  tlsRptEnabled     Boolean        @default(true)
+  maxMailboxes      Int            @default(100)
+  storageQuota      BigInt         @default(107374182400) // 100 GB default
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  users             User[]
+  mailboxes         Mailbox[]
+  aliases           Alias[]
+  groups            Group[]
+  auditLogs         AuditLog[]
+  dnsRecords        DNSRecord[]
+
+  @@map("domains")
+}
+
+model DNSRecord {
+  id          String   @id @default(uuid())
+  domainId    String
+  domain      Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  type        String   // MX, TXT, CNAME, A
+  host        String   // @, swordnex._domainkey, _dmarc, autodiscover
+  value       String   @db.Text
+  priority    Int?
+  ttl         Int      @default(300)
+  isVerified  Boolean  @default(false)
+  purpose     String
+  lastChecked DateTime?
+  createdAt   DateTime @default(now())
+
+  @@map("dns_records")
+}
+
+// ==========================================
+// 3. USERS, IDENTITIES & AUTHENTICATION
+// ==========================================
+
+model User {
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  passwordHash        String
+  fullName            String
+  role                AccountRole          @default(USER)
+  status              AccountStatus        @default(ACTIVE)
+  domainId            String?
+  domain              Domain?              @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  is2FAEnabled        Boolean              @default(false)
+  twoFactorSecret     String?
+  forcePasswordChange Boolean              @default(true)
+  quotaBytes          BigInt               @default(16106127360) // 15 GB default
+  storageUsedBytes    BigInt               @default(0)
+  phoneNumber         String?
+  profilePhotoUrl     String?
+  lastLoginAt         DateTime?
+  lastLoginIp         String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  mailbox                   Mailbox?
+  orgMemberships            OrganizationMember[]
+  auditLogs                 AuditLog[]
+  sessions                  Session[]
+  passkeys                  Passkey[]
+  connectedAccounts         ConnectedAccount[]
+  tasksCreated              Task[]               @relation("TaskCreator")
+  tasksAssigned             Task[]               @relation("TaskAssignee")
+  calendarEvents            CalendarEvent[]
+  delegationsGiven          MailboxDelegation[]  @relation("Delegator")
+  delegationsReceived       MailboxDelegation[]  @relation("Delegatee")
+  employeeWorkflowsTargeted EmployeeWorkflow[]   @relation("WorkflowTargetUser")
+  teamFilesUploaded         TeamFile[]           @relation("TeamFileUploader")
+  guestSharesCreated        GuestShare[]         @relation("GuestShareCreator")
+  groupMemberships          GroupMember[]
+  approvalRequestsRequested ApprovalRequest[]    @relation("ApprovalRequester")
+  approvalRequestsApproved  ApprovalRequest[]    @relation("ApprovalApprover")
+  recoveryTokens            RecoveryToken[]
+  affiliate                 Affiliate?
+  userPreference            UserPreference?
+
+  @@map("users")
+}
+
+model Session {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String    @unique
+  refreshToken String?   @unique
+  userAgent    String?
+  ipAddress    String?
+  deviceType   String?   // desktop, mobile, tablet
+  location     String?
+  isRevoked    Boolean   @default(false)
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  lastActiveAt DateTime  @default(now())
+
+  @@map("sessions")
+}
+
+model Passkey {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String   // e.g. "MacBook TouchID", "YubiKey 5C"
+  credentialId String   @unique
+  publicKey    String   @db.Text
+  counter      Int      @default(0)
+  deviceType   String?
+  createdAt    DateTime @default(now())
+  lastUsedAt   DateTime?
+
+  @@map("passkeys")
+}
+
+// ==========================================
+// 4. MAILBOXES, MESSAGES & FOLDERS
+// ==========================================
+
+model Mailbox {
+  id                 String               @id @default(uuid())
+  userId             String               @unique
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domainId           String
+  domain             Domain               @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  email              String               @unique
+  localPart          String
+  status             AccountStatus        @default(ACTIVE)
+  quotaBytes         BigInt               @default(16106127360) // 15 GB
+  usedBytes          BigInt               @default(0)
+  dailyLimit         Int                  @default(500)
+  sentToday          Int                  @default(0)
+  signature          String?              @db.Text
+  autoReplyEnabled   Boolean              @default(false)
+  autoReplySubject   String?
+  autoReplyBody      String?              @db.Text
+  autoReplyStartDate DateTime?
+  autoReplyEndDate   DateTime?
+  undoSendDelaySecs  Int                  @default(10) // 5, 10, 20, 30
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  aliases            Alias[]
+  messages           EmailMessage[]
+  folders            Folder[]
+  labels             Label[]
+  drafts             Draft[]
+  scheduledEmails    ScheduledEmail[]
+  snoozedEmails      SnoozedEmail[]
+  emailTemplates     EmailTemplate[]
+  mailRules          MailRule[]
+  signatures         Signature[]
+  forwardingRules    ForwardingRule[]
+  senderPolicies     SenderPolicy[]
+  delegations        MailboxDelegation[]  @relation("MailboxDelegations")
+  followUpReminders  FollowUpReminder[]
+  priorityInboxRules PriorityInboxRule[]
+
+  @@map("mailboxes")
+}
+
+model Folder {
+  id        String       @id @default(uuid())
+  mailboxId String
+  mailbox   Mailbox      @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    Folder?      @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[]     @relation("FolderHierarchy")
+  name      String
+  color     String?
+  icon      String?
+  isSystem  Boolean      @default(false)
+  order     Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  messages  EmailMessage[]
+
+  @@unique([mailboxId, name, parentId])
+  @@map("folders")
+}
+
+model Label {
+  id        String       @id @default(uuid())
+  mailboxId String
+  mailbox   Mailbox      @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  name      String
+  color     String       @default("#38bdf8")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  messageLabels MessageLabel[]
+
+  @@unique([mailboxId, name])
+  @@map("labels")
+}
+
+model EmailMessage {
+  id             String       @id @default(uuid())
+  messageId      String       @unique // RFC 5322 Message-ID
+  threadId       String?      // Conversation Thread grouping
+  inReplyTo      String?
+  references     String[]     @default([])
+  mailboxId      String
+  mailbox        Mailbox      @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  folderId       String?
+  customFolder   Folder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  folder         MailFolder   @default(inbox)
+  fromAddress    String
+  fromName       String?
+  toAddresses    String[]
+  ccAddresses    String[]     @default([])
+  bccAddresses   String[]     @default([])
+  replyToAddress String?
+  subject        String
+  preview        String?
+  bodyHtml       String       @db.Text
+  bodyText       String       @db.Text
+  isRead         Boolean      @default(false)
+  isStarred      Boolean      @default(false)
+  isImportant    Boolean      @default(false)
+  isDraft        Boolean      @default(false)
+  labels         String[]     @default([])
+  category       String?      // Work, Personal, Finance, HR, Sales, Promotions
+  sizeBytes      Int          @default(0)
+  spfPass        Boolean      @default(true)
+  dkimPass       Boolean      @default(true)
+  dmarcPass      Boolean      @default(true)
+  tlsVersion     String?      @default("TLSv1.3")
+  receivedAt     DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+
+  attachments       Attachment[]
+  fileShares        FileShare[]
+  tasks             Task[]              @relation("MessageTasks")
+  followUpReminders FollowUpReminder[]
+  readReceipts      ReadReceipt[]
+  messageLabels     MessageLabel[]
+  deliveryEvents    DeliveryEvent[]
+
+  @@index([mailboxId, folder])
+  @@index([mailboxId, isRead])
+  @@index([threadId])
+  @@index([receivedAt])
+  @@map("email_messages")
+}
+
+model Attachment {
+  id          String       @id @default(uuid())
+  messageId   String
+  message     EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  filename    String
+  contentType String
+  sizeBytes   Int
+  storagePath String
+  downloadUrl String?
+  isInline    Boolean      @default(false)
+  contentId   String?
+  createdAt   DateTime     @default(now())
+
+  @@map("attachments")
+}
+
+model FileShare {
+  id             String        @id @default(uuid())
+  messageId      String?
+  message        EmailMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  filename       String
+  contentType    String
+  sizeBytes      BigInt
+  s3Key          String
+  shareToken     String        @unique
+  passwordHash   String?
+  expiresAt      DateTime
+  downloadCount  Int           @default(0)
+  maxDownloads   Int?
+  isRevoked      Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+
+  @@map("file_shares")
+}
+
+// ==========================================
+// 5. CORE EMAIL CAPABILITIES (DRAFTS, SNOOZE, SCHEDULE)
+// ==========================================
+
+model Draft {
+  id          String    @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox   @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  threadId    String?
+  inReplyTo   String?
+  to          String[]  @default([])
+  cc          String[]  @default([])
+  bcc         String[]  @default([])
+  subject     String?
+  bodyHtml    String?   @db.Text
+  bodyText    String?   @db.Text
+  attachments Json      @default("[]")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("drafts")
+}
+
+model ScheduledEmail {
+  id          String    @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox   @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  to          String[]
+  cc          String[]  @default([])
+  bcc         String[]  @default([])
+  subject     String
+  bodyHtml    String    @db.Text
+  bodyText    String    @db.Text
+  attachments Json      @default("[]")
+  scheduledAt DateTime
+  timezone    String    @default("UTC")
+  isSent      Boolean   @default(false)
+  isCancelled Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([scheduledAt, isSent])
+  @@map("scheduled_emails")
+}
+
+model SnoozedEmail {
+  id          String    @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox   @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  messageId   String
+  wakeAt      DateTime
+  isRestored  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([wakeAt, isRestored])
+  @@map("snoozed_emails")
+}
+
+model EmailTemplate {
+  id          String   @id @default(uuid())
+  mailboxId   String?
+  mailbox     Mailbox? @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  name        String
+  category    String   @default("General") // Sales, Support, HR, Follow-up
+  subject     String
+  bodyHtml    String   @db.Text
+  variables   String[] @default([]) // e.g. ["recipient_name", "company"]
+  isShared    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("email_templates")
+}
+
+model MailRule {
+  id          String   @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  name        String
+  priority    Int      @default(0)
+  isEnabled   Boolean  @default(true)
+  conditions  Json     // { field: 'sender', operator: 'contains', value: '@domain.com' }
+  actions     Json     // { action: 'move_to_folder', target: 'FolderId' }
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("mail_rules")
+}
+
+model Signature {
+  id           String   @id @default(uuid())
+  mailboxId    String
+  mailbox      Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  name         String
+  bodyHtml     String   @db.Text
+  isDefaultNew Boolean  @default(false)
+  isDefaultReply Boolean @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("signatures")
+}
+
+model ForwardingRule {
+  id             String   @id @default(uuid())
+  mailboxId      String
+  mailbox        Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  forwardTo      String
+  keepLocalCopy  Boolean  @default(true)
+  isVerified     Boolean  @default(false)
+  verifyCode     String?
+  isEnabled      Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@map("forwarding_rules")
+}
+
+model SenderPolicy {
+  id          String   @id @default(uuid())
+  mailboxId   String?
+  mailbox     Mailbox? @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  type        String   // BLOCK or ALLOW
+  target      String   // Email address or domain e.g. spammer@bad.com or bad.com
+  scope       String   @default("USER") // USER or ORGANIZATION
+  createdAt   DateTime @default(now())
+
+  @@map("sender_policies")
+}
+
+// ==========================================
+// 6. BUSINESS COLLABORATION
+// ==========================================
+
+model Alias {
+  id              String   @id @default(uuid())
+  aliasEmail      String   @unique
+  targetMailboxId String
+  targetMailbox   Mailbox  @relation(fields: [targetMailboxId], references: [id], onDelete: Cascade)
+  domainId        String
+  domain          Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+
+  @@map("aliases")
+}
+
+model Group {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  domainId    String
+  domain      Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  description String?
+  members     Json     @default("[]") // List of recipient emails
+  moderators  Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  groupMembers GroupMember[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  id        String   @id @default(uuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String
+  role      String   @default("MEMBER") // OWNER, MODERATOR, MEMBER
+  joinedAt  DateTime @default(now())
+
+  @@unique([groupId, email])
+  @@map("group_members")
+}
+
+model SharedMailbox {
+  id             String                @id @default(uuid())
+  organizationId String
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentId   String?
+  department     Department?           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  name           String                // e.g. "Customer Support"
+  email          String                @unique // e.g. support@company.com
+  quotaBytes     BigInt                @default(53687091200) // 50 GB
+  usedBytes      BigInt                @default(0)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  members        SharedMailboxMember[]
+
+  @@map("shared_mailboxes")
+}
+
+model SharedMailboxMember {
+  id              String               @id @default(uuid())
+  sharedMailboxId String
+  sharedMailbox   SharedMailbox        @relation(fields: [sharedMailboxId], references: [id], onDelete: Cascade)
+  userId          String
+  permission      DelegationPermission @default(READ_AND_REPLY)
+  createdAt       DateTime             @default(now())
+
+  @@unique([sharedMailboxId, userId])
+  @@map("shared_mailbox_members")
+}
+
+model MailboxDelegation {
+  id          String               @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox              @relation("MailboxDelegations", fields: [mailboxId], references: [id], onDelete: Cascade)
+  delegatorId String
+  delegator   User                 @relation("Delegator", fields: [delegatorId], references: [id], onDelete: Cascade)
+  delegateeId String
+  delegatee   User                 @relation("Delegatee", fields: [delegateeId], references: [id], onDelete: Cascade)
+  permission  DelegationPermission @default(READ_ONLY)
+  expiresAt   DateTime?
+  createdAt   DateTime             @default(now())
+
+  @@unique([mailboxId, delegateeId])
+  @@map("mailbox_delegations")
+}
+
+model Contact {
+  id             String    @id @default(uuid())
+  userId         String?
+  organizationId String?
+  fullName       String
+  email          String
+  phoneNumber    String?
+  company        String?
+  designation    String?
+  notes          String?
+  isShared       Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([organizationId])
+  @@map("contacts")
+}
+
+model CalendarEvent {
+  id          String    @id @default(uuid())
+  creatorId   String
+  creator     User      @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  location    String?
+  startTime   DateTime
+  endTime     DateTime
+  isAllDay    Boolean   @default(false)
+  timezone    String    @default("UTC")
+  recurrence  String?   // RRULE
+  attendees   Json      @default("[]")
+  meetUrl     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([creatorId, startTime])
+  @@map("calendar_events")
+}
+
+model Task {
+  id          String        @id @default(uuid())
+  creatorId   String
+  creator     User          @relation("TaskCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  assigneeId  String?
+  assignee    User?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messageId   String?
+  message     EmailMessage? @relation("MessageTasks", fields: [messageId], references: [id], onDelete: SetNull)
+  title       String
+  description String?
+  priority    TaskPriority  @default(MEDIUM)
+  status      TaskStatus    @default(TODO)
+  dueDate     DateTime?
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([creatorId, status])
+  @@index([assigneeId, status])
+  @@map("tasks")
+}
+
+// ==========================================
+// 7. CONNECTED ACCOUNTS & MIGRATIONS
+// ==========================================
+
+model ConnectedAccount {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider     String    // GMAIL, OUTLOOK, YAHOO, IMAP
+  email        String
+  displayName  String?
+  accessToken  String?   @db.Text
+  refreshToken String?   @db.Text
+  imapHost     String?
+  imapPort     Int?      @default(993)
+  imapSecure   Boolean   @default(true)
+  smtpHost     String?
+  smtpPort     Int?      @default(587)
+  smtpSecure   Boolean   @default(true)
+  authSecret   String?   @db.Text // Encrypted app-password
+  lastSyncAt   DateTime?
+  syncStatus   String    @default("IDLE") // IDLE, SYNCING, ERROR
+  syncError    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, email])
+  @@map("connected_accounts")
+}
+
+model MigrationJob {
+  id             String          @id @default(uuid())
+  organizationId String
+  batchId        String?
+  sourceProvider String          // GOOGLE, M365, ZOHO, CPANEL, IMAP, FASTMAIL, YAHOO, ICLOUD, PROTON
+  sourceHost     String?
+  sourcePort     Int?            @default(993)
+  sourceUsername String?
+  sourceSecret   String?         @db.Text
+  targetEmail    String
+  status         MigrationStatus @default(PENDING)
+  totalItems     Int             @default(0)
+  migratedItems  Int             @default(0)
+  failedItems    Int             @default(0)
+  bytesTotal     BigInt          @default(0)
+  bytesTransferred BigInt        @default(0)
+  errorMessage   String?
+  isIncremental  Boolean         @default(false)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@map("migration_jobs")
+}
+
+model MigrationBatch {
+  id                 String          @id @default(uuid())
+  organizationId     String
+  name               String
+  status             MigrationStatus @default(PENDING)
+  totalMailboxes     Int             @default(0)
+  completedMailboxes Int             @default(0)
+  failedMailboxes    Int             @default(0)
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @default(now()) @updatedAt
+
+  @@index([organizationId])
+  @@map("migration_batches")
+}
+
+model MigrationSource {
+  id             String   @id @default(uuid())
+  organizationId String
+  provider       String   // GOOGLE, M365, ZOHO, IMAP, etc.
+  host           String
+  port           Int      @default(993)
+  authType       String   @default("PASSWORD") // PASSWORD, OAUTH2, APP_PASSWORD
+  useTls         Boolean  @default(true)
+  isVerified     Boolean  @default(false)
+  maxConcurrency Int      @default(5)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([organizationId])
+  @@map("migration_sources")
+}
+
+model MigrationMailboxMapping {
+  id               String          @id @default(uuid())
+  jobId            String
+  batchId          String?
+  organizationId   String
+  sourceEmail      String
+  destinationEmail String
+  status           MigrationStatus @default(PENDING)
+  itemsMigrated    Int             @default(0)
+  itemsFailed      Int             @default(0)
+  bytesTransferred BigInt          @default(0)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([organizationId])
+  @@index([jobId])
+  @@map("migration_mailbox_mappings")
+}
+
+model MigrationFolderMapping {
+  id                String   @id @default(uuid())
+  mappingId         String
+  organizationId    String
+  sourceFolder      String
+  destinationFolder String
+  isExcluded        Boolean  @default(false)
+  itemsTotal        Int      @default(0)
+  itemsMigrated     Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([mappingId])
+  @@map("migration_folder_mappings")
+}
+
+model MigrationItem {
+  id              String   @id @default(uuid())
+  mappingId       String
+  organizationId  String
+  sourceUid       String
+  messageIdHeader String?
+  subject         String?
+  sizeBytes       Int      @default(0)
+  status          String   @default("MIGRATED") // MIGRATED, FAILED, SKIPPED_DUPLICATE
+  checksumSha256  String?
+  migratedAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([mappingId, sourceUid])
+  @@map("migration_items")
+}
+
+model MigrationCheckpoint {
+  id               String   @id @default(uuid())
+  mappingId        String
+  organizationId   String
+  folderName       String
+  lastUidProcessed String
+  uidValidity      String?
+  highestModSeq    String?
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  @@unique([mappingId, folderName])
+  @@index([organizationId])
+  @@map("migration_checkpoints")
+}
+
+model MigrationError {
+  id             String   @id @default(uuid())
+  jobId          String
+  mappingId      String?
+  organizationId String
+  itemIdentifier String?
+  errorCode      String
+  errorMessage   String   @db.Text
+  retryCount     Int      @default(0)
+  isResolved     Boolean  @default(false)
+  occurredAt     DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([jobId])
+  @@map("migration_errors")
+}
+
+model MigrationCredential {
+  id              String    @id @default(uuid())
+  sourceId        String
+  organizationId  String
+  encryptedSecret String    @db.Text
+  keyVersion      Int       @default(1)
+  credentialType  String    @default("APP_PASSWORD") // OAUTH_REFRESH_TOKEN, APP_PASSWORD, IMAP_PASS
+  expiresAt       DateTime?
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([organizationId])
+  @@map("migration_credentials")
+}
+
+model MigrationReport {
+  id                     String   @id @default(uuid())
+  jobId                  String
+  batchId                String?
+  organizationId         String
+  totalDurationSecs      Int      @default(0)
+  totalBytesTransferred  BigInt   @default(0)
+  totalMessagesMigrated  Int      @default(0)
+  totalErrors            Int      @default(0)
+  reportPdfUrl           String?
+  generatedAt            DateTime @default(now())
+
+  @@index([organizationId])
+  @@map("migration_reports")
+}
+
+model MigrationSchedule {
+  id             String    @id @default(uuid())
+  organizationId String
+  jobId          String
+  cronSchedule   String    // e.g. "0 2 * * *" for 2 AM daily incremental sync
+  nextSyncAt     DateTime?
+  isIncremental  Boolean   @default(true)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+
+  @@index([organizationId])
+  @@map("migration_schedules")
+}
+
+model MigrationVerification {
+  id                   String   @id @default(uuid())
+  jobId                String
+  organizationId       String
+  sourceItemCount      Int      @default(0)
+  destinationItemCount Int      @default(0)
+  checksumMatchRatio   Float    @default(1.0)
+  discrepancyCount     Int      @default(0)
+  verifiedAt           DateTime @default(now())
+  status               String   @default("PASSED") // PASSED, DISCREPANCY_DETECTED, FAILED
+
+  @@index([organizationId])
+  @@map("migration_verifications")
+}
+
+model MigrationAuditLog {
+  id             String   @id @default(uuid())
+  organizationId String
+  actorId        String
+  action         String   // MIGRATION_STARTED, MIGRATION_PAUSED, MIGRATION_RESUMED, MIGRATION_CANCELLED, MIGRATION_COMPLETED
+  targetType     String   @default("MIGRATION_JOB")
+  targetId       String
+  ipAddress      String?
+  userAgent      String?
+  details        Json?
+  timestamp      DateTime @default(now())
+
+  @@index([organizationId])
+  @@map("migration_audit_logs")
+}
+
+// ==========================================
+// 8. ENTERPRISE COMPLIANCE & SECURITY
+// ==========================================
+
+model RetentionPolicy {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  retentionDays  Int          // e.g. 365, 2555 (7 years)
+  appliesTo      String       @default("ALL") // ALL, INBOX, SENT, TRASH, DEPT
+  targetId       String?
+  isEnabled      Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+
+  @@map("retention_policies")
+}
+
+model LegalHold {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  caseId         String       @unique
+  caseName       String
+  reason         String
+  custodians     String[]     // User emails under hold
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@map("legal_holds")
+}
+
+model DLPPolicy {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  patternType    String       // CREDIT_CARD, SSN_AADHAAR, API_KEY, CONFIDENTIAL
+  regexPattern   String?
+  action         String       // WARN, BLOCK, QUARANTINE
+  isEnabled      Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+
+  @@map("dlp_policies")
+}
+
+model QuarantineMessage {
+  id           String           @id @default(uuid())
+  sender       String
+  recipient    String
+  subject      String
+  reason       QuarantineReason
+  status       QuarantineStatus @default(QUARANTINED)
+  details      String?
+  rawPayload   String?          @db.Text
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  expiresAt    DateTime
+  createdAt    DateTime         @default(now())
+
+  @@map("quarantine_messages")
+}
+
+// ==========================================
+// 9. AUDITING, BILLING & SUPPORT
+// ==========================================
+
+model AuditLog {
+  id             String        @id @default(uuid())
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail      String?
+  domainId       String?
+  domain         Domain?       @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  action         String        // AUTH_LOGIN, MAILBOX_CREATE, DOMAIN_ADD, PASSWORD_CHANGE
+  targetType     String        // USER, DOMAIN, MAILBOX, SYSTEM
+  targetId       String?
+  ipAddress      String?
+  userAgent      String?
+  details        Json?
+  createdAt      DateTime      @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model Subscription {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  planCode       String       // LITE_49, BUSINESS_99, PRO_199, ENTERPRISE
+  planName       String
+  priceInr       Int
+  billingCycle   String       @default("MONTHLY") // MONTHLY, ANNUAL
+  seatCount      Int          @default(1)
+  status         String       @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
+  razorpaySubId  String?
+  currentStart   DateTime     @default(now())
+  currentEnd     DateTime
+  createdAt      DateTime     @default(now())
+
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoiceNumber  String       @unique // INV-2026-XXXX
+  amountSubtotal Int
+  taxIgst        Int
+  amountTotal    Int
+  currency       String       @default("INR")
+  status         String       @default("PAID")
+  pdfUrl         String?
+  paidAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  payments       Payment[]
+  commissions    Commission[]
+
+  @@map("invoices")
+}
+
+model AIUsage {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  tokensUsed     Int          @default(0)
+  actionType     String       // DRAFT, REPLY, SUMMARY, TRANSLATION
+  costUnits      Int          @default(1)
+  createdAt      DateTime     @default(now())
+
+  @@map("ai_usages")
+}
+
+model SupportTicket {
+  id             String        @id @default(uuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  creatorEmail   String
+  subject        String
+  message        String        @db.Text
+  priority       String        @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
+  status         String        @default("OPEN")   // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  assignedTo     String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@map("support_tickets")
+}
+
+model SystemConfig {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String   @db.Text
+  category    String   @default("general") // general, smtp, imap, spam, security
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_configs")
+}
+
+// ==========================================
+// 10. PRODUCTIVITY & COLLABORATION EXPANSION
+// ==========================================
+
+model ConversationNote {
+  id         String   @id @default(uuid())
+  threadId   String
+  messageId  String?
+  userId     String
+  authorName String
+  content    String   @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([threadId])
+  @@map("conversation_notes")
+}
+
+model VacationResponder {
+  id                    String    @id @default(uuid())
+  mailboxId             String    @unique
+  isEnabled             Boolean   @default(false)
+  startDate             DateTime?
+  endDate               DateTime?
+  subject               String    @default("Out of Office")
+  body                  String    @db.Text
+  onlyContacts          Boolean   @default(false)
+  responseIntervalHours Int       @default(24)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@map("vacation_responders")
+}
+
+model MeetingRoom {
+  id             String        @id @default(uuid())
+  organizationId String
+  name           String
+  location       String?
+  capacity       Int           @default(10)
+  hasVideoConf   Boolean       @default(true)
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+
+  bookings       RoomBooking[]
+
+  @@map("meeting_rooms")
+}
+
+model RoomBooking {
+  id          String      @id @default(uuid())
+  roomId      String
+  room        MeetingRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  organizerId String
+  title       String
+  startTime   DateTime
+  endTime     DateTime
+  attendees   String[]    @default([])
+  createdAt   DateTime    @default(now())
+
+  @@index([roomId, startTime, endTime])
+  @@map("room_bookings")
+}
+
+model BookingLink {
+  id             String   @id @default(uuid())
+  userId         String
+  slug           String   @unique
+  title          String
+  durationMin    Int      @default(30)
+  bufferMin      Int      @default(10)
+  availableDays  Int[]    @default([1, 2, 3, 4, 5]) // Mon-Fri
+  startHourUtc   Int      @default(9)
+  endHourUtc     Int      @default(17)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@map("booking_links")
+}
+
+model ContactGroup {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  color          String   @default("#0284c7")
+  description    String?
+  createdAt      DateTime @default(now())
+
+  @@map("contact_groups")
+}
+
+model OAuthCredential {
+  id                   String    @id @default(uuid())
+  userId               String
+  provider             String    // GOOGLE, MICROSOFT, YAHOO, ICLOUD
+  encryptedAccessToken String    @db.Text
+  encryptedRefreshToken String?  @db.Text
+  tokenExpiry          DateTime?
+  scope                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@map("oauth_credentials")
+}
+
+model SyncJob {
+  id                 String   @id @default(uuid())
+  connectedAccountId String
+  status             String   @default("IDLE") // IDLE, RUNNING, COMPLETED, FAILED
+  messagesSynced     Int      @default(0)
+  lastSyncAt         DateTime?
+  errorDetails       String?  @db.Text
+  createdAt          DateTime @default(now())
+
+  @@map("sync_jobs")
+}
+
+model PaymentWebhook {
+  id          String   @id @default(uuid())
+  event       String
+  gateway     String   @default("RAZORPAY")
+  payloadJson String   @db.Text
+  isVerified  Boolean  @default(false)
+  processedAt DateTime @default(now())
+
+  @@map("payment_webhooks")
+}
+
+model SecurityIncident {
+  id           String   @id @default(uuid())
+  incidentType String   // SSRF_ATTEMPT, MALWARE_DETECTED, TOKEN_REUSE, BRUTE_FORCE, UNAUTHORIZED_TENANT_ACCESS
+  severity     String   @default("HIGH") // LOW, MEDIUM, HIGH, CRITICAL
+  sourceIp     String?
+  userId       String?
+  detailsJson  String   @db.Text
+  resolved     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@map("security_incidents")
+}
+
+model BackupRecord {
+  id          String   @id @default(uuid())
+  backupType  String   // DATABASE_PG_DUMP, MAILBOX_ARCHIVE, ATTACHMENTS_S3
+  filename    String
+  storagePath String
+  sizeBytes   BigInt   @default(0)
+  isEncrypted Boolean  @default(true)
+  checksum    String?
+  createdAt   DateTime @default(now())
+
+  @@map("backup_records")
+}
+
+// ==========================================
+// 11. RBAC, GRANULAR PERMISSIONS & PREFERENCES
+// ==========================================
+
+model RolePermission {
+  id          String   @id @default(uuid())
+  role        String
+  permission  String   // e.g. "mail:read", "domain:manage", "billing:manage"
+  scope       String   @default("ORGANIZATION") // GLOBAL, ORGANIZATION, DOMAIN, DEPARTMENT, PERSONAL
+  createdAt   DateTime @default(now())
+
+  @@unique([role, permission])
+  @@map("role_permissions")
+}
+
+model RoleDefinition {
+  id          String        @id @default(uuid())
+  name        String        @unique // SUPER_ADMIN, DOMAIN_ADMIN, DEPT_ADMIN, COMPLIANCE_OFFICER, USER
+  displayName String
+  description String?
+  isSystem    Boolean       @default(true)
+  orgId       String?
+  org         Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  action      String   // create, read, update, delete, manage, export
+  resource    String   // mail, domain, mailbox, billing, security, audit, relay
+  description String?
+  createdAt   DateTime @default(now())
+
+  @@unique([action, resource])
+  @@map("permissions")
+}
+
+model UserPreference {
+  id                          String   @id @default(uuid())
+  userId                      String   @unique
+  user                        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyboardShortcutsJson       String   @default("{\"compose\":\"c\",\"archive\":\"e\",\"delete\":\"d\",\"star\":\"s\",\"reply\":\"r\",\"forward\":\"f\"}") @db.Text
+  desktopNotifications        Boolean  @default(true)
+  soundNotifications          Boolean  @default(true)
+  unreadReminderIntervalHours Int      @default(24)
+  theme                       String   @default("dark")
+  locale                      String   @default("en")
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  @@map("user_preferences")
+}
+
+// ==========================================
+// 12. COMMERCIAL BILLING, RESELLERS & AFFILIATES
+// ==========================================
+
+model Payment {
+  id               String       @id @default(uuid())
+  orgId            String
+  organization     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoiceId        String?
+  invoice          Invoice?     @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  amount           Decimal      @db.Decimal(12, 2)
+  currency         String       @default("INR")
+  status           String       @default("PENDING") // PENDING, SUCCESS, FAILED, REFUNDED
+  gateway          String       @default("RAZORPAY")
+  gatewayPaymentId String?
+  gatewayOrderId   String?
+  method           String?      // UPI, NETBANKING, CARD
+  gstin            String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@map("payments")
+}
+
+model ResellerTenant {
+  id                    String       @id @default(uuid())
+  orgId                 String
+  organization          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  brandName             String
+  customCname           String       @unique
+  logoUrl               String?
+  primaryColor          String       @default("#38bdf8")
+  commissionRatePercent Decimal      @default(20.00) @db.Decimal(5, 2)
+  totalRevenueInr       Decimal      @default(0.00) @db.Decimal(14, 2)
+  payoutAccountJson     String?      @db.Text
+  isActive              Boolean      @default(true)
+  createdAt             DateTime     @default(now())
+
+  @@map("reseller_tenants")
+}
+
+model Affiliate {
+  id             String       @id @default(uuid())
+  userId         String       @unique
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code           String       @unique
+  commissionRate Decimal      @default(15.00) @db.Decimal(5, 2)
+  totalEarnings  Decimal      @default(0.00) @db.Decimal(12, 2)
+  status         String       @default("ACTIVE")
+  createdAt      DateTime     @default(now())
+
+  referrals      Referral[]
+  commissions    Commission[]
+  payouts        Payout[]
+
+  @@map("affiliates")
+}
+
+model Referral {
+  id               String       @id @default(uuid())
+  affiliateId      String
+  affiliate        Affiliate    @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  referredOrgId    String       @unique
+  referredOrg      Organization @relation(fields: [referredOrgId], references: [id], onDelete: Cascade)
+  commissionEarned Decimal      @default(0.00) @db.Decimal(10, 2)
+  status           String       @default("CONVERTED")
+  createdAt        DateTime     @default(now())
+
+  @@map("referrals")
+}
+
+model Commission {
+  id          String    @id @default(uuid())
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount      Decimal   @db.Decimal(10, 2)
+  status      String    @default("PENDING") // PENDING, APPROVED, PAID
+  createdAt   DateTime  @default(now())
+
+  @@map("commissions")
+}
+
+model Payout {
+  id          String    @id @default(uuid())
+  affiliateId String
+  affiliate   Affiliate @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  amount      Decimal   @db.Decimal(10, 2)
+  reference   String?
+  status      String    @default("COMPLETED")
+  paidAt      DateTime  @default(now())
+
+  @@map("payouts")
+}
+
+model KeyRotationLog {
+  id                      String   @id @default(uuid())
+  secretType              String   // ENCRYPTION_KEY, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET
+  previousKeyId           String?
+  newKeyId                String
+  rotatedBy               String
+  reEncryptedRecordsCount Int      @default(0)
+  status                  String   @default("COMPLETED")
+  createdAt               DateTime @default(now())
+
+  @@map("key_rotation_logs")
+}
+
+model ApprovalRequest {
+  id            String    @id @default(uuid())
+  actionType    String    // DOMAIN_DELETE, KEY_ROTATION, LEGAL_HOLD_RELEASE, BULK_EXPORT
+  requestedById String
+  requestedBy   User      @relation("ApprovalRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  approverId    String?
+  approver      User?     @relation("ApprovalApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  status        String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  reason        String
+  detailsJson   String?   @db.Text
+  createdAt     DateTime  @default(now())
+  respondedAt   DateTime?
+
+  @@map("approval_requests")
+}
+
+model RecoveryToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("recovery_tokens")
+}
+
+model SubscriptionPlan {
+  id                String   @id // LITE_49, BIZ_99, PRO_199, ENT_CUSTOM
+  name              String
+  priceMonthlyInr   Decimal  @db.Decimal(8, 2)
+  priceAnnualInr    Decimal  @db.Decimal(8, 2)
+  includedMailboxes Int
+  storageGb         Int
+  featuresJson      String   @db.Text
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  @@map("subscription_plans")
+}
+
+model Coupon {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  discountType   String    // PERCENTAGE, FLAT_INR
+  discountValue  Decimal   @db.Decimal(10, 2)
+  maxRedemptions Int       @default(100)
+  timesRedeemed  Int       @default(0)
+  validUntil     DateTime?
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+
+  @@map("coupons")
+}
+
+model StorageAddOn {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  storageGb    Int
+  priceInr     Decimal      @db.Decimal(8, 2)
+  createdAt    DateTime     @default(now())
+
+  @@map("storage_add_ons")
+}
+
+model SyncCursor {
+  id                 String   @id @default(uuid())
+  connectedAccountId String   @unique
+  folderName         String
+  lastSyncedUid      BigInt   @default(0)
+  highestModSeq      BigInt   @default(0)
+  lastSyncAt         DateTime @default(now())
+
+  @@map("sync_cursors")
+}
+
+model RelayApiKey {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  keyPrefix    String
+  keyHash      String       @unique
+  allowedIps   String?
+  rateLimit    Int          @default(1000) // emails per hour
+  isActive     Boolean      @default(true)
+  lastUsedAt   DateTime?
+  createdAt    DateTime     @default(now())
+
+  transactionalEmails TransactionalEmail[]
+
+  @@map("relay_api_keys")
+}
+
+model TransactionalEmail {
+  id             String      @id @default(uuid())
+  apiKeyId       String
+  apiKey         RelayApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  senderEmail    String
+  recipientEmail String
+  subject        String
+  status         String      @default("QUEUED") // QUEUED, SENT, DELIVERED, BOUNCED, DROPPED
+  smtpMessageId  String?
+  errorMessage   String?
+  openedAt       DateTime?
+  clickedAt      DateTime?
+  createdAt      DateTime    @default(now())
+
+  @@map("transactional_emails")
+}
+
+model SuppressionEntry {
+  id           String       @id @default(uuid())
+  orgId        String
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email        String
+  reason       String       // HARD_BOUNCE, SPAM_COMPLAINT, UNSUBSCRIBE
+  source       String?
+  createdAt    DateTime     @default(now())
+
+  @@unique([orgId, email])
+  @@map("suppression_entries")
+}
+
+// ==========================================
+// 13. WORKFLOWS, FILES & ENTERPRISE COLLABORATION
+// ==========================================
+
+model EmployeeWorkflow {
+  id                      String        @id @default(uuid())
+  orgId                   String
+  organization            Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  userId                  String
+  user                    User          @relation("WorkflowTargetUser", fields: [userId], references: [id], onDelete: Cascade)
+  type                    String        // ONBOARDING, OFFBOARDING
+  status                  String        @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED, FAILED
+  transferMailboxToUserId String?
+  autoResponderEnabled    Boolean       @default(false)
+  autoResponderMessage    String?       @db.Text
+  forwardToEmail          String?
+  metadata                Json?         @default("{}")
+  createdAt               DateTime      @default(now())
+  completedAt             DateTime?
+
+  @@index([orgId])
+  @@map("employee_workflows")
+}
+
+model TeamFile {
+  id               String        @id @default(uuid())
+  orgId            String
+  organization     Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploadedByUserId String
+  uploadedByUser   User          @relation("TeamFileUploader", fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+  departmentId     String?
+  department       Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  name             String
+  sizeBytes        BigInt
+  mimeType         String
+  s3Key            String
+  version          Int           @default(1)
+  isDeleted        Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @default(now()) @updatedAt
+
+  guestShares      GuestShare[]
+
+  @@index([orgId])
+  @@map("team_files")
+}
+
+model GuestShare {
+  id              String    @id @default(uuid())
+  fileId          String
+  file            TeamFile  @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdByUser   User      @relation("GuestShareCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  shareToken      String    @unique
+  passwordHash    String?
+  maxDownloads    Int       @default(10)
+  downloadCount   Int       @default(0)
+  expiresAt       DateTime
+  isRevoked       Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+
+  @@map("guest_shares")
+}
+
+model FollowUpReminder {
+  id          String       @id @default(uuid())
+  mailboxId   String
+  mailbox     Mailbox      @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  messageId   String
+  message     EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  threadId    String
+  reminderAt  DateTime
+  condition   String       @default("IF_NO_REPLY") // IF_NO_REPLY, ALWAYS
+  isTriggered Boolean      @default(false)
+  isCancelled Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+
+  @@index([mailboxId])
+  @@map("follow_up_reminders")
+}
+
+model ReadReceipt {
+  id             String       @id @default(uuid())
+  messageId      String
+  message        EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  senderEmail    String
+  recipientEmail String
+  status         String       @default("REQUESTED") // REQUESTED, CONSENTED, DECLINED, SENT
+  consentedAt    DateTime?
+  sentAt         DateTime?
+  ipAddress      String?
+  createdAt      DateTime     @default(now())
+
+  @@index([messageId])
+  @@map("read_receipts")
+}
+
+model DeliveryEvent {
+  id               String        @id @default(uuid())
+  messageId        String
+  message          EmailMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recipient        String
+  eventType        String        // QUEUED, SENT, DELIVERED, BOUNCED, DEFERRED, OPENED
+  smtpResponseCode Int?
+  smtpResponseText String?       @db.Text
+  retryCount       Int           @default(0)
+  nextRetryAt      DateTime?
+  createdAt        DateTime      @default(now())
+
+  @@index([messageId])
+  @@map("delivery_events")
+}
+
+model PriorityInboxRule {
+  id            String   @id @default(uuid())
+  mailboxId     String
+  mailbox       Mailbox  @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  name          String
+  vipSenders    String[] @default([])
+  keywordBoosts String[] @default([])
+  minimumScore  Int      @default(70)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@map("priority_inbox_rules")
+}
+
+model MessageLabel {
+  id        String       @id @default(uuid())
+  messageId String
+  message   EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  labelId   String
+  label     Label        @relation(fields: [labelId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+
+  @@unique([messageId, labelId])
+  @@map("message_labels")
+}

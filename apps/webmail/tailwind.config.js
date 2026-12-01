@@ -1,8 +1,19 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const webmailDir = __dirname.replace(/\\/g, '/');
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
+    `${webmailDir}/index.html`,
+    `${webmailDir}/src/**/*.{js,ts,jsx,tsx}`,
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    "./apps/webmail/index.html",
+    "./apps/webmail/src/**/*.{js,ts,jsx,tsx}",
   ],
   darkMode: 'class',
   theme: {
@@ -22,9 +33,9 @@ export default {
           950: '#082f49',
         },
         dark: {
-          bg: '#0b0f19',
-          card: '#111827',
-          surface: '#151d30',
+          bg: '#070b14',
+          card: '#0f172a',
+          surface: '#111827',
           border: '#1e293b',
           hover: '#1e293b',
           muted: '#94a3b8',
@@ -36,4 +47,4 @@ export default {
     },
   },
   plugins: [],
-}
+};

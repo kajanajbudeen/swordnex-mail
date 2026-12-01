@@ -8,7 +8,26 @@ import {
   Trash2,
   MailCheck,
   Inbox,
+  AlertCircle,
 } from 'lucide-react';
+
+const AVATAR_COLORS = [
+  'from-sky-600 to-blue-600',
+  'from-emerald-600 to-teal-600',
+  'from-purple-600 to-indigo-600',
+  'from-amber-600 to-orange-600',
+  'from-rose-600 to-pink-600',
+  'from-cyan-600 to-sky-600',
+];
+
+function getAvatarColor(name: string) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const idx = Math.abs(hash) % AVATAR_COLORS.length;
+  return AVATAR_COLORS[idx];
+}
 
 export const MessageListPane: React.FC = () => {
   const {
@@ -77,7 +96,7 @@ export const MessageListPane: React.FC = () => {
     <div className="w-full lg:w-[380px] xl:w-[420px] bg-[#0c101c] border-r border-slate-800/80 flex flex-col h-full shrink-0 select-none">
       {/* Batch toolbar */}
       <div className="h-11 px-4 border-b border-slate-800/80 flex items-center justify-between text-xs text-slate-400 bg-[#0c101c]">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={toggleSelectAll}
             title={isAllSelected ? 'Deselect all' : 'Select all'}
@@ -89,7 +108,7 @@ export const MessageListPane: React.FC = () => {
               <Square className="w-4 h-4 text-slate-500" />
             )}
           </button>
-          <span>{messages.length} messages</span>
+          <span>{messages.length} {messages.length === 1 ? 'message' : 'messages'}</span>
         </div>
 
         {selectedIds.length > 0 && (
@@ -99,7 +118,7 @@ export const MessageListPane: React.FC = () => {
               title="Mark as read"
               className="p-1 hover:text-white hover:bg-slate-800 rounded transition"
             >
-              <MailCheck className="w-3.5 h-3.5" />
+              <MailCheck className="w-3.5 h-3.5 text-sky-400" />
             </button>
             <button
               onClick={handleBatchDelete}
@@ -115,15 +134,21 @@ export const MessageListPane: React.FC = () => {
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto divide-y divide-slate-800/40">
         {messages.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center p-6 text-center text-slate-500">
-            <Inbox className="w-10 h-10 stroke-[1.5] mb-2 opacity-50" />
-            <p className="text-sm font-medium text-slate-400">No messages in {activeFolder}</p>
-            <p className="text-xs text-slate-600 mt-1">Your mail folder is up to date.</p>
+          <div className="h-72 flex flex-col items-center justify-center p-6 text-center text-slate-500">
+            <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mb-3">
+              <Inbox className="w-6 h-6 stroke-[1.5] text-slate-600" />
+            </div>
+            <p className="text-sm font-semibold text-slate-300">No messages in {activeFolder}</p>
+            <p className="text-xs text-slate-500 max-w-xs mt-1">
+              Your mailbox is clean and up to date. Incoming messages will appear here in real time.
+            </p>
           </div>
         ) : (
           messages.map((msg) => {
             const isSelected = selectedMessage?.id === msg.id;
             const isChecked = selectedIds.includes(msg.id);
+            const senderDisplayName = msg.fromName || msg.fromAddress;
+            const avatarGrad = getAvatarColor(senderDisplayName);
 
             return (
               <div
@@ -134,16 +159,16 @@ export const MessageListPane: React.FC = () => {
                     ? 'bg-sky-950/30 border-sky-500'
                     : msg.isRead
                     ? 'bg-transparent hover:bg-slate-800/40 border-transparent'
-                    : 'bg-slate-900/40 hover:bg-slate-800/50 border-sky-400/80 font-medium'
+                    : 'bg-slate-900/40 hover:bg-slate-800/50 border-sky-400/80'
                 }`}
               >
-                {/* Unread dot */}
+                {/* Unread indicator dot */}
                 {!msg.isRead && (
                   <span className="w-2 h-2 rounded-full bg-sky-400 absolute left-1 top-5 -translate-y-1/2" />
                 )}
 
-                {/* Header line: Checkbox, Star, Sender, Date */}
-                <div className="flex items-center justify-between gap-2 mb-1">
+                {/* Top line: Selection, Star, Avatar, Sender Name, Date */}
+                <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-2 min-w-0">
                     <button
                       onClick={(e) => toggleSelectOne(e, msg.id)}
@@ -173,12 +198,19 @@ export const MessageListPane: React.FC = () => {
                       />
                     </button>
 
+                    {/* Sender Avatar */}
+                    <div
+                      className={`w-6 h-6 rounded-full bg-gradient-to-tr ${avatarGrad} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
+                    >
+                      {senderDisplayName.charAt(0).toUpperCase()}
+                    </div>
+
                     <span
                       className={`text-xs truncate ${
-                        msg.isRead ? 'text-slate-300' : 'text-white font-semibold'
+                        msg.isRead ? 'text-slate-300 font-normal' : 'text-white font-semibold'
                       }`}
                     >
-                      {msg.fromName || msg.fromAddress}
+                      {senderDisplayName}
                     </span>
                   </div>
 
@@ -191,29 +223,34 @@ export const MessageListPane: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 pl-6">
                   <span
                     className={`text-xs truncate ${
-                      msg.isRead ? 'text-slate-400' : 'text-slate-200 font-semibold'
+                      msg.isRead ? 'text-slate-400 font-normal' : 'text-slate-100 font-semibold'
                     }`}
                   >
                     {msg.subject || '(No Subject)'}
                   </span>
 
-                  {msg.attachments && msg.attachments.length > 0 && (
-                    <Paperclip className="w-3 h-3 text-slate-500 shrink-0" />
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {msg.isImportant && (
+                      <AlertCircle className="w-3 h-3 text-amber-400" />
+                    )}
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <Paperclip className="w-3 h-3 text-slate-500" />
+                    )}
+                  </div>
                 </div>
 
-                {/* Body Snippet Preview */}
+                {/* Preview text */}
                 <p className="text-[11px] text-slate-500 truncate pl-6 mt-1 leading-relaxed">
                   {msg.preview}
                 </p>
 
-                {/* Labels Chips */}
+                {/* Labels chips */}
                 {msg.labels && msg.labels.length > 0 && (
                   <div className="flex items-center gap-1.5 pl-6 mt-2">
                     {msg.labels.map((lbl) => (
                       <span
                         key={lbl}
-                        className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-medium"
+                        className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-slate-300 font-medium"
                       >
                         {lbl}
                       </span>

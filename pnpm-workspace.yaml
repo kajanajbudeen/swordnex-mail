@@ -3,4 +3,5 @@ packages:
   - 'services/*'
   - 'packages/*'
 allowBuilds:
+  bcrypt: true
   esbuild: true

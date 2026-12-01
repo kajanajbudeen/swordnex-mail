@@ -20,6 +20,8 @@ interface MailContextType {
   openCompose: (draft?: { to?: string; subject?: string; body?: string }) => void;
   isSettingsOpen: boolean;
   setIsSettingsOpen: (open: boolean) => void;
+  isMobileMenuOpen: boolean;
+  setIsMobileMenuOpen: (open: boolean) => void;
   refreshMessages: () => Promise<void>;
   toggleStar: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
@@ -39,6 +41,7 @@ export const MailProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isComposeOpen, setIsComposeOpen] = useState<boolean>(false);
   const [composeDraft, setComposeDraft] = useState<{ to?: string; subject?: string; body?: string } | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [folderCounts, setFolderCounts] = useState<Record<FolderType, { total: number; unread: number }>>({
     inbox: { total: 0, unread: 0 },
     sent: { total: 0, unread: 0 },
@@ -48,10 +51,12 @@ export const MailProvider: React.FC<{ children: React.ReactNode }> = ({ children
     trash: { total: 0, unread: 0 },
     starred: { total: 0, unread: 0 },
     important: { total: 0, unread: 0 },
+    snoozed: { total: 0, unread: 0 },
+    scheduled: { total: 0, unread: 0 },
   });
 
   const loadFolderCounts = useCallback(async () => {
-    const folders: FolderType[] = ['inbox', 'sent', 'drafts', 'archive', 'spam', 'trash', 'starred', 'important'];
+    const folders: FolderType[] = ['inbox', 'sent', 'drafts', 'archive', 'spam', 'trash', 'starred', 'important', 'snoozed', 'scheduled'];
     const counts: any = {};
     for (const f of folders) {
       const list = await api.listMessages(f);
@@ -146,6 +151,8 @@ export const MailProvider: React.FC<{ children: React.ReactNode }> = ({ children
         openCompose,
         isSettingsOpen,
         setIsSettingsOpen,
+        isMobileMenuOpen,
+        setIsMobileMenuOpen,
         refreshMessages,
         toggleStar,
         toggleRead,

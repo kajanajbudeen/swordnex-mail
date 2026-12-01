@@ -1,6 +1,6 @@
 {
   "name": "swordnex-mail-monorepo",
-  "version": "1.0.0",
+  "version": "2.5.1",
   "private": true,
   "description": "SwordNex Mail - Enterprise Multi-Tenant Email Hosting SaaS Platform",
   "type": "module",
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "test": "node --test tests/",
+    "test": "node scripts/run-all-tests.js",
     "lint": "turbo run lint",
     "clean": "turbo run clean",
     "infra:up": "docker compose up -d",

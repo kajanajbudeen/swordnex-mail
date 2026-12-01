@@ -6,7 +6,9 @@ export type FolderType =
   | 'spam'
   | 'trash'
   | 'starred'
-  | 'important';
+  | 'important'
+  | 'snoozed'
+  | 'scheduled';
 
 export interface EmailAttachment {
   id: string;
@@ -18,6 +20,8 @@ export interface EmailAttachment {
 
 export interface EmailMessage {
   id: string;
+  threadId?: string;
+  inReplyTo?: string;
   folder: FolderType;
   fromName: string;
   fromAddress: string;
@@ -46,8 +50,11 @@ export interface UserProfile {
   id: string;
   email: string;
   fullName: string;
-  tenantId: string;
+  tenantId?: string;
+  role?: 'SUPERADMIN' | 'ADMIN' | 'USER';
   roles: string[];
+  forcePasswordChange?: boolean;
+  is2FAEnabled?: boolean;
   storageUsedBytes: number;
   storageQuotaBytes: number;
 }
@@ -136,4 +143,79 @@ export interface SuperAdminMetrics {
     redis: string;
     minioObjectStorage: string;
   };
+}
+
+export interface FolderItem {
+  id: string;
+  mailboxId: string;
+  name: string;
+  color?: string;
+  order: number;
+}
+
+export interface LabelItem {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface TemplateItem {
+  id: string;
+  name: string;
+  category: string;
+  subject: string;
+  bodyHtml: string;
+  variables: string[];
+}
+
+export interface ContactItem {
+  id: string;
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  company?: string;
+  designation?: string;
+  isShared: boolean;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  description?: string;
+  location?: string;
+  startTime: string;
+  endTime: string;
+  isAllDay: boolean;
+  attendees: string[];
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  description?: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  status: 'TODO' | 'IN_PROGRESS' | 'COMPLETED';
+  dueDate?: string;
+}
+
+export interface ConnectedAccountItem {
+  id: string;
+  provider: string;
+  email: string;
+  displayName: string;
+  syncStatus: string;
+  lastSyncAt?: string;
+}
+
+export interface AIAnalysisResult {
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  indicators: string[];
+  recommendation: string;
+}
+
+export interface AISummaryResult {
+  keyPoints: string[];
+  decisions: string[];
+  deadlines: string[];
+  actionItems: string[];
 }

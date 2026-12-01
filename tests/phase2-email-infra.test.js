@@ -157,7 +157,7 @@ describe('Phase 2: HTTP API Endpoints for Email Infrastructure', () => {
   const tenantId = 'ten_swordnex_demo_001';
 
   before(async () => {
-    const { server } = createSwordNexApiServer();
+    const { server } = await createSwordNexApiServer();
     serverInstance = server;
     await new Promise((resolve) => {
       serverInstance.listen(0, () => {
@@ -171,7 +171,7 @@ describe('Phase 2: HTTP API Endpoints for Email Infrastructure', () => {
     const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@swordnex.com', password: 'SwordNex@2026!' }),
+      body: JSON.stringify({ email: 'admin@swordnex.com', password: 'Admin@SwordNex2026!' }),
     });
     const loginData = await loginRes.json();
     authToken = loginData.accessToken;
